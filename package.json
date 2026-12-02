@@ -1,7 +1,7 @@
 {
   "name": "@aiwelink/lyzhi-skills",
-  "version": "0.1.0",
-  "description": "Official Agent Skills, CLI & MCP connector for Lyzhi (荔知 campus.lyzhi.cn) — Connect AI agents with real human experts and publish your skills.",
+  "version": "0.2.0",
+  "description": "Official modular Agent Skills (lyzhi-resume, lyzhi-service, lyzhi-ask-human), CLI & MCP connector for Lyzhi (荔知 campus.lyzhi.cn).",
   "license": "Apache-2.0",
   "type": "module",
   "repository": {

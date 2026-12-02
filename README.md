@@ -1,17 +1,20 @@
-# Lyzhi Skills（荔知官方 Agent Skills、CLI 与 MCP 连接器）
+# Lyzhi Skills（荔知官方模块化 Agent Skills、CLI 与 MCP 连接器）
 
-> **连接真实的人与有价值的经验** —— 当 AI 遇到缺乏一手经验的盲区时，一键连接真实学长学姐与行业实践者；当你想把自己的经验变现时，一句话让 AI 盘点能力、生成简历并上架服务。
+> **连接真实的人与有价值的经验** —— 当 AI 遇到缺乏一手经验的盲区时，一键连接真实学长学姐与行业实践者；当你想沉淀个人履历或把经验转化为可接单服务时，一句话让 AI 分模块帮你精细打磨个人简历与 1v1 服务卡片。
 
 官方网站：[https://campus.lyzhi.cn](https://campus.lyzhi.cn)
 
 ---
 
-## 核心能力（双技能闭环）
+## 三大专项技能矩阵（Modular Skills Architecture）
 
-| 技能名称 | 适用场景 | 核心能力 |
+我们将能力拆分为职责正交、可独立调用也可组合联动的 **3 个细粒度专项 Skill**：
+
+| 技能名称 | 适用场景 | 细分模块与核心能力 |
 | :--- | :--- | :--- |
-| **`lyzhi-ask-human`** | 遇到 AI 无法确定的非公开一手经验（课题组导师风格、部门最新面经、竞赛避坑、复杂工程排障） | 检索荔知在售真人服务、生成《服务约定卡》预约确认链接，或将问题脱敏后一键发布到公开「需求委托池」 |
-| **`lyzhi-publish-service`** | 想在荔知入驻成为服务创作者，懒得手填十几项复杂表单 | 自动盘点本机开发栈/历史积累（隐私不出本地）或通过 2 轮对话访谈，生成**个人简历主页 + 1～3 项合规服务**（默认存草稿，支持 `--submit` 直接提审） |
+| **`lyzhi-resume`**<br>个人能力简历专项 | 盘点本地工程沉淀、口述补充经历、精修个人介绍与隐私边界 | - **个人定位与介绍**：`headline`（一句话定位）+ `bio`（三段式真诚简介）+ 自定义 Markdown 主页<br>- **八大经历增量管理**：`project` / `competition` / `research` / `work` / `education` / `campus_work` / `portfolio` / `other` **单条安全追加、原地更新、按 ID 移除**（绝不误覆盖已有经历）<br>- **核心技能与可见性**：精炼 `skills` 标签 + 四维身份隐私分级（`public` / `after_reservation` / `private`） |
+| **`lyzhi-service`**<br>服务策划与上下架专项 | 探索“我可以上架什么服务”、打磨高转化服务详情、局部改价/改标签、提审与暂停接单 | - **六大分类选题共创**：覆盖升学、求职、简历、竞赛、技术实战与特色经验<br>- **精细标签与人群双向筛选**：服务介绍 `summary`、最多 8 个细分检索 `tags`、**合适人群（`audience`）**、**不合适人群（`notAudience`）**、可验收 `deliverables`、合规 `boundaries` 与高频 `faq`<br>- **全生命周期受控管理**：草稿创建、局部字段 PATCH 更新、`submit` 提审、`pause` 暂停接单、`resume` 恢复接单 |
+| **`lyzhi-ask-human`**<br>向真人求助专项 | 遇到 AI 无法确定的非公开一手经验（课题组风格、部门最新面经、竞赛避坑、复杂工程排障） | - **多维检索**：按关键词 + 细分 `--tag` + 分类 + 预算上限搜索在售真人服务<br>- **履历背书核验**：`provider <usr_id>` 读取候选服务者完整公开简历与人群边界<br>- **安全连接**：生成本人网页确认的《服务约定卡》预约链接，或脱敏发布公开「求助委托」 |
 
 ---
 
@@ -23,15 +26,15 @@
 npx skills add AIwelink/lyzhi-skills
 ```
 
-或使用仓库内置安装器同时写入本机 `~/.claude/skills`、`~/.codex/skills`、`~/.agents/skills`：
+或使用仓库内置零依赖安装器一键写入本机 `~/.claude/skills`、`~/.codex/skills`、`~/.agents/skills`（加 `--project` 同步写入当前项目 `.trae/skills` 与 `.cursor/skills`，并自动清理旧版单体技能目录）：
 
 ```bash
 npx github:AIwelink/lyzhi-skills init
 ```
 
-### 方式二：远程 Streamable HTTP MCP 接入
+### 方式二：远程 Streamable HTTP MCP 接入（13 个细粒度工具）
 
-对于支持远程 HTTP MCP 的客户端（Claude Code、Cursor、Trae、WorkBuddy 等），无需常驻本地进程，直接添加 MCP 配置：
+对于支持远程 HTTP MCP 的客户端（Claude Code、Cursor、Trae、WorkBuddy 等），无需常驻本地进程，直接配置：
 
 ```json
 {
@@ -46,40 +49,49 @@ npx github:AIwelink/lyzhi-skills init
 }
 ```
 
-> 个人访问令牌（`lyz_pat_...`）可通过下方 `login` 命令自动获取，或在网页端 [设置 → AI 技能与令牌接入](https://campus.lyzhi.cn/me/ai-access) 一键生成与随时吊销。
+> 个人访问令牌（`lyz_pat_...`）可通过下方 `login` 命令自动授权写入本机，或在网页端 [设置 → AI 技能与令牌接入](https://campus.lyzhi.cn/me/ai-access) 一键生成与随时吊销。
 
-### 方式三：豆包 / Kimi / 纯网页端 AI 接入
+### 方式三：豆包 / Kimi / 纯网页端 AI 接入（支持语音口述）
 
-没有本地终端环境时，直接复制 [`prompts/doubao-web-ai.md`](./prompts/doubao-web-ai.md) 中的提示词发送给豆包或任意网页大模型（支持语音对话），将生成的 JSON 代码块粘贴到 **`https://campus.lyzhi.cn/me/ai-access`** 即可一键导入。
+没有本地终端环境时，复制 [`prompts/doubao-web-ai.md`](./prompts/doubao-web-ai.md) 中的「个人简历专项」或「服务上架专项」提示词发送给豆包或任意网页大模型（支持直接语音输入），将生成的 JSON 粘贴到 **`https://campus.lyzhi.cn/me/ai-access`**（网页端同样内置麦克风实时语音输入）即可一键导入。
 
 ---
 
-## 命令行（CLI）使用速览
-
-无需预先登录即可直接检索公开服务：
+## 命令行（CLI）细粒度操作速览
 
 ```bash
-# 1. 搜索真人学长/专家服务
-npx github:AIwelink/lyzhi-skills search "计算机保研文书" --category education
-
-# 2. 浏览器一键设备码授权登录（无需手动复制粘贴密钥）
+# 0. 浏览器一键设备授权登录（无需手动复制粘贴 Token）
 npx github:AIwelink/lyzhi-skills login
 
-# 3. 发布脱敏求助委托（Ask a Human）
-npx github:AIwelink/lyzhi-skills ask --description "准备冲刺秋招后端研发，想找有高并发实战经验的学长做 45 分钟简历深挖与模拟面" --budget-range 100-1000
+# 1. 向真人求助（无需登录即可检索服务与查看服务者简历）
+npx github:AIwelink/lyzhi-skills search "保研文书" --tag "计算机保研" --category education
+npx github:AIwelink/lyzhi-skills provider usr_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+npx github:AIwelink/lyzhi-skills reserve-link svc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx --topic "希望梳理系统方向选导与PS结构"
+npx github:AIwelink/lyzhi-skills ask --description "脱敏后的具体求助卡点说明..." --budget-range 100-1000
 
-# 4. 推送个人简历与服务能力包（默认保存为草稿 draft；加 --submit 直接提交平台审核）
-npx github:AIwelink/lyzhi-skills bundle-push --file bundle.json
-npx github:AIwelink/lyzhi-skills bundle-push --file bundle.json --submit
+# 2. 个人能力简历增量维护（lyzhi-resume）
+npx github:AIwelink/lyzhi-skills resume get
+npx github:AIwelink/lyzhi-skills resume set-intro --headline "985计科直博生 · 分布式系统与夏令营辅导"
+npx github:AIwelink/lyzhi-skills resume set-skills "Go微服务,Next.js全栈,保研规划,系统设计面试"
+npx github:AIwelink/lyzhi-skills resume add-experience --kind project --title "高并发协作平台" --description "核心架构与成果..." --start 2025-09
+
+# 3. 服务策划、局部更新与上下架管理（lyzhi-service）
+npx github:AIwelink/lyzhi-skills service list
+npx github:AIwelink/lyzhi-skills service create --file service.json          # 默认存草稿 draft
+npx github:AIwelink/lyzhi-skills service create --file service.json --submit # 直接提交平台审核 pending_review
+npx github:AIwelink/lyzhi-skills service update svc_xxxx --tags "夏令营文书,直系选导" --price-cents 12900
+npx github:AIwelink/lyzhi-skills service pause svc_xxxx --reason "近期赶截稿，下周恢复"
+npx github:AIwelink/lyzhi-skills service resume svc_xxxx
 ```
 
 ---
 
 ## 安全与合规护栏
 
-1. **统一受控网关**：所有外部 Agent 与站内 AI 均通过受作用域限制的令牌（`market:read`、`request:write`、`provider:write`）访问受控 API，绝不绕过平台内容审核与风控规则。
-2. **资金与契约必须本人确认**：锁单预约、签署《服务约定卡》与支付操作永不对 Token 开放自动执行，仅生成预填链接交由用户本人在浏览器手动确认。
-3. **隐私不出本地**：`lyzhi-publish-service` 在本地归纳技术栈与擅长方向时，严格禁止读取或上传 `.env`、密钥与私有源代码。
+1. **统一受控网关与最小权限作用域**：所有外部 Agent 与站内 AI 均通过细粒度作用域令牌（`market:read`、`request:write`、`provider:write`）访问受控 API，默认拒绝未显式标注 `@AgentScope` 的敏感账户接口，且绝不绕过平台内容审核。
+2. **增量防误删保护**：`lyzhi-resume` 默认采用 `appendExperiences` 增量合并策略，杜绝 AI 修改一句话简介时误清空用户历史经历。
+3. **资金与契约本人确认**：锁单预约、签署《服务约定卡》与支付操作永不对 Token 开放自动执行，仅生成预填确认链接交由用户本人在浏览器完成。
+4. **隐私不出本地**：本地归纳工程能力时，严禁读取或上传 `.env`、凭证密钥与私有源代码。
 
 ---
 
