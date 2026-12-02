@@ -1,0 +1,35 @@
+{
+  "name": "@aiwelink/lyzhi-skills",
+  "version": "0.1.0",
+  "description": "Official Agent Skills, CLI & MCP connector for Lyzhi (荔知 campus.lyzhi.cn) — Connect AI agents with real human experts and publish your skills.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AIwelink/lyzhi-skills.git"
+  },
+  "homepage": "https://campus.lyzhi.cn",
+  "bin": {
+    "lyzhi": "./bin/lyzhi.mjs"
+  },
+  "files": [
+    "bin",
+    "skills",
+    "prompts",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "lyzhi",
+    "agent-skills",
+    "mcp",
+    "claude-code",
+    "codex",
+    "trae",
+    "cursor",
+    "human-in-the-loop"
+  ]
+}
