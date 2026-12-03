@@ -9,9 +9,6 @@
     "url": "git+https://github.com/AIwelink/lyzhi-skills.git"
   },
   "homepage": "https://campus.lyzhi.cn",
-  "publishConfig": {
-    "access": "public"
-  },
   "bin": {
     "lyzhi": "bin/lyzhi.mjs",
     "lyzhi-skills": "bin/lyzhi.mjs"
