@@ -35,7 +35,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 24 (npm 11+ with OIDC Trusted Publishing)
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -48,6 +48,7 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           REF_NAME: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
+          NPM_FALLBACK_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           npm pkg set name="lyzhi"
           if [ -n "$INPUT_VERSION" ]; then
@@ -59,14 +60,21 @@ jobs:
           echo "Target package: lyzhi@${VER}"
           if npm view "lyzhi@${VER}" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
             echo "lyzhi@${VER} is already published on npm, skipping."
+            exit 0
+          fi
+
+          if npm publish --provenance --access public; then
+            echo "Published lyzhi@${VER} via OIDC Trusted Publisher."
+            exit 0
+          fi
+
+          if [ -n "$NPM_FALLBACK_TOKEN" ]; then
+            echo "OIDC PUT rejected by npm registry; falling back to NPM_TOKEN with Sigstore provenance..."
+            npm config set "//registry.npmjs.org/:_authToken=${NPM_FALLBACK_TOKEN}"
+            NPM_ID_TOKEN="bypass-oidc" npm publish --provenance --access public
           else
-            if ! npm publish --loglevel=verbose > /tmp/npm-pub.log 2>&1; then
-              cat /tmp/npm-pub.log
-              DIAG=$(grep -iE "verbose oidc|npm error" /tmp/npm-pub.log | head -n 10 | tr '\r\n' '  ' | sed 's/::/ /g')
-              echo "::error title=lyzhi OIDC check::${DIAG}"
-              exit 1
-            fi
-            cat /tmp/npm-pub.log
+            echo "::error title=NPM_TOKEN fallback needed::OIDC token exchange succeeded, but npm registry PUT returned 403 (npm/cli#9969 on new GitHub repos). Add a Granular Access Token (Bypass 2FA) as repository secret NPM_TOKEN."
+            exit 1
           fi
 
   publish-scoped:
@@ -79,7 +87,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 24 (npm 11+ with OIDC Trusted Publishing)
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -92,6 +100,7 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           REF_NAME: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
+          NPM_FALLBACK_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           npm pkg set name="@aiwelink/lyzhi-skills"
           if [ -n "$INPUT_VERSION" ]; then
@@ -103,12 +112,19 @@ jobs:
           echo "Target package: @aiwelink/lyzhi-skills@${VER}"
           if npm view "@aiwelink/lyzhi-skills@${VER}" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
             echo "@aiwelink/lyzhi-skills@${VER} is already published on npm, skipping."
+            exit 0
+          fi
+
+          if npm publish --provenance --access public; then
+            echo "Published @aiwelink/lyzhi-skills@${VER} via OIDC Trusted Publisher."
+            exit 0
+          fi
+
+          if [ -n "$NPM_FALLBACK_TOKEN" ]; then
+            echo "OIDC PUT rejected by npm registry; falling back to NPM_TOKEN with Sigstore provenance..."
+            npm config set "//registry.npmjs.org/:_authToken=${NPM_FALLBACK_TOKEN}"
+            NPM_ID_TOKEN="bypass-oidc" npm publish --provenance --access public
           else
-            if ! npm publish --loglevel=verbose > /tmp/npm-pub.log 2>&1; then
-              cat /tmp/npm-pub.log
-              DIAG=$(grep -iE "verbose oidc|npm error" /tmp/npm-pub.log | head -n 10 | tr '\r\n' '  ' | sed 's/::/ /g')
-              echo "::error title=scoped OIDC check::${DIAG}"
-              exit 1
-            fi
-            cat /tmp/npm-pub.log
+            echo "::error title=NPM_TOKEN fallback needed::OIDC token exchange succeeded, but npm registry PUT returned 403 (npm/cli#9969 on new GitHub repos). Add a Granular Access Token (Bypass 2FA) as repository secret NPM_TOKEN."
+            exit 1
           fi
