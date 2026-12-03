@@ -21,6 +21,9 @@ permissions:
   contents: read
   id-token: write
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 jobs:
   publish-lyzhi:
     name: Publish lyzhi (short CLI package)
@@ -54,7 +57,13 @@ jobs:
           if npm view "lyzhi@${VER}" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
             echo "lyzhi@${VER} is already published on npm, skipping."
           else
-            npm publish --provenance --access public
+            if ! npm publish --provenance --access public --loglevel=verbose > /tmp/npm-pub.log 2>&1; then
+              cat /tmp/npm-pub.log
+              DIAG=$(grep -E "verb oidc|npm error" /tmp/npm-pub.log | head -n 6 | tr '\r\n' '  ' | sed 's/::/ /g')
+              echo "::error title=lyzhi OIDC check::${DIAG}"
+              exit 1
+            fi
+            cat /tmp/npm-pub.log
           fi
 
   publish-scoped:
@@ -89,5 +98,11 @@ jobs:
           if npm view "@aiwelink/lyzhi-skills@${VER}" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
             echo "@aiwelink/lyzhi-skills@${VER} is already published on npm, skipping."
           else
-            npm publish --provenance --access public
+            if ! npm publish --provenance --access public --loglevel=verbose > /tmp/npm-pub.log 2>&1; then
+              cat /tmp/npm-pub.log
+              DIAG=$(grep -E "verb oidc|npm error" /tmp/npm-pub.log | head -n 6 | tr '\r\n' '  ' | sed 's/::/ /g')
+              echo "::error title=scoped OIDC check::${DIAG}"
+              exit 1
+            fi
+            cat /tmp/npm-pub.log
           fi
