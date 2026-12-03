@@ -63,19 +63,35 @@ jobs:
             exit 0
           fi
 
+          echo "--- Attempt 1: OIDC Trusted Publisher ---"
           if npm publish --provenance --access public; then
             echo "Published lyzhi@${VER} via OIDC Trusted Publisher."
             exit 0
           fi
 
-          if [ -n "$NPM_FALLBACK_TOKEN" ]; then
-            echo "OIDC PUT rejected by npm registry; falling back to NPM_TOKEN with Sigstore provenance..."
-            npm config set "//registry.npmjs.org/:_authToken=${NPM_FALLBACK_TOKEN}"
-            NPM_ID_TOKEN="bypass-oidc" npm publish --provenance --access public
-          else
-            echo "::error title=NPM_TOKEN fallback needed::OIDC token exchange succeeded, but npm registry PUT returned 403 (npm/cli#9969 on new GitHub repos). Add a Granular Access Token (Bypass 2FA) as repository secret NPM_TOKEN."
+          if [ -z "$NPM_FALLBACK_TOKEN" ]; then
+            echo "::error title=lyzhi publish::NPM_TOKEN secret is empty and OIDC PUT returned 403."
             exit 1
           fi
+
+          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_FALLBACK_TOKEN" > ~/.npmrc
+
+          echo "--- Attempt 2: NPM_TOKEN + Sigstore provenance ---"
+          if NPM_ID_TOKEN="bypass-oidc" npm publish --provenance --access public; then
+            rm -f ~/.npmrc
+            exit 0
+          fi
+
+          echo "--- Attempt 3: Pure NPM_TOKEN (OIDC disabled) ---"
+          if ! ACTIONS_ID_TOKEN_REQUEST_URL="" ACTIONS_ID_TOKEN_REQUEST_TOKEN="" npm publish --access public > /tmp/npm-t3.log 2>&1; then
+            rm -f ~/.npmrc
+            cat /tmp/npm-t3.log
+            ERR=$(grep "npm error" /tmp/npm-t3.log | head -n 6 | tr '\r\n' '  ' | sed 's/::/ /g')
+            echo "::error title=lyzhi NPM_TOKEN error::${ERR}"
+            exit 1
+          fi
+          rm -f ~/.npmrc
+          cat /tmp/npm-t3.log
 
   publish-scoped:
     name: Publish @aiwelink/lyzhi-skills (org package)
@@ -115,16 +131,32 @@ jobs:
             exit 0
           fi
 
+          echo "--- Attempt 1: OIDC Trusted Publisher ---"
           if npm publish --provenance --access public; then
             echo "Published @aiwelink/lyzhi-skills@${VER} via OIDC Trusted Publisher."
             exit 0
           fi
 
-          if [ -n "$NPM_FALLBACK_TOKEN" ]; then
-            echo "OIDC PUT rejected by npm registry; falling back to NPM_TOKEN with Sigstore provenance..."
-            npm config set "//registry.npmjs.org/:_authToken=${NPM_FALLBACK_TOKEN}"
-            NPM_ID_TOKEN="bypass-oidc" npm publish --provenance --access public
-          else
-            echo "::error title=NPM_TOKEN fallback needed::OIDC token exchange succeeded, but npm registry PUT returned 403 (npm/cli#9969 on new GitHub repos). Add a Granular Access Token (Bypass 2FA) as repository secret NPM_TOKEN."
+          if [ -z "$NPM_FALLBACK_TOKEN" ]; then
+            echo "::error title=scoped publish::NPM_TOKEN secret is empty and OIDC PUT returned 403."
             exit 1
           fi
+
+          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_FALLBACK_TOKEN" > ~/.npmrc
+
+          echo "--- Attempt 2: NPM_TOKEN + Sigstore provenance ---"
+          if NPM_ID_TOKEN="bypass-oidc" npm publish --provenance --access public; then
+            rm -f ~/.npmrc
+            exit 0
+          fi
+
+          echo "--- Attempt 3: Pure NPM_TOKEN (OIDC disabled) ---"
+          if ! ACTIONS_ID_TOKEN_REQUEST_URL="" ACTIONS_ID_TOKEN_REQUEST_TOKEN="" npm publish --access public > /tmp/npm-t3.log 2>&1; then
+            rm -f ~/.npmrc
+            cat /tmp/npm-t3.log
+            ERR=$(grep "npm error" /tmp/npm-t3.log | head -n 6 | tr '\r\n' '  ' | sed 's/::/ /g')
+            echo "::error title=scoped NPM_TOKEN error::${ERR}"
+            exit 1
+          fi
+          rm -f ~/.npmrc
+          cat /tmp/npm-t3.log
