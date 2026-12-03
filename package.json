@@ -1,16 +1,20 @@
 {
   "name": "@aiwelink/lyzhi-skills",
-  "version": "0.2.0",
+  "version": "1.2.0",
   "description": "Official modular Agent Skills (lyzhi-resume, lyzhi-service, lyzhi-ask-human), CLI & MCP connector for Lyzhi (荔知 campus.lyzhi.cn).",
   "license": "Apache-2.0",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "https://github.com/AIwelink/lyzhi-skills.git"
+    "url": "git+https://github.com/AIwelink/lyzhi-skills.git"
   },
   "homepage": "https://campus.lyzhi.cn",
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
-    "lyzhi": "./bin/lyzhi.mjs"
+    "lyzhi": "bin/lyzhi.mjs",
+    "lyzhi-skills": "bin/lyzhi.mjs"
   },
   "files": [
     "bin",

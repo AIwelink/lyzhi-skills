@@ -1,0 +1,93 @@
+name: Publish to npm
+
+on:
+  push:
+    tags:
+      - "v*"
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional version override (e.g. 1.2.1). Leave blank to use package.json version."
+        required: false
+        type: string
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish-lyzhi:
+    name: Publish lyzhi (short CLI package)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24 (npm 11+ with OIDC Trusted Publishing)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Ensure npm >= 11.5.1
+        run: npm install -g npm@latest
+
+      - name: Prepare and publish lyzhi
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          npm pkg set name="lyzhi"
+          if [ -n "$INPUT_VERSION" ]; then
+            npm pkg set version="${INPUT_VERSION#v}"
+          elif [ "$REF_TYPE" = "tag" ] && [[ "$REF_NAME" == v* ]]; then
+            npm pkg set version="${REF_NAME#v}"
+          fi
+          VER=$(node -p 'require("./package.json").version')
+          echo "Target package: lyzhi@${VER}"
+          if npm view "lyzhi@${VER}" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
+            echo "lyzhi@${VER} is already published on npm, skipping."
+          else
+            npm publish --provenance --access public
+          fi
+
+  publish-scoped:
+    name: Publish @aiwelink/lyzhi-skills (org package)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24 (npm 11+ with OIDC Trusted Publishing)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Ensure npm >= 11.5.1
+        run: npm install -g npm@latest
+
+      - name: Prepare and publish @aiwelink/lyzhi-skills
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          npm pkg set name="@aiwelink/lyzhi-skills"
+          if [ -n "$INPUT_VERSION" ]; then
+            npm pkg set version="${INPUT_VERSION#v}"
+          elif [ "$REF_TYPE" = "tag" ] && [[ "$REF_NAME" == v* ]]; then
+            npm pkg set version="${REF_NAME#v}"
+          fi
+          VER=$(node -p 'require("./package.json").version')
+          echo "Target package: @aiwelink/lyzhi-skills@${VER}"
+          if npm view "@aiwelink/lyzhi-skills@${VER}" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
+            echo "@aiwelink/lyzhi-skills@${VER} is already published on npm, skipping."
+          else
+            npm publish --provenance --access public
+          fi

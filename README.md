@@ -26,10 +26,11 @@
 npx skills add AIwelink/lyzhi-skills
 ```
 
-或使用仓库内置零依赖安装器一键写入本机 `~/.claude/skills`、`~/.codex/skills`、`~/.agents/skills`（加 `--project` 同步写入当前项目 `.trae/skills` 与 `.cursor/skills`，并自动清理旧版单体技能目录）：
+或使用官方 npm 包零依赖安装器一键写入本机 `~/.claude/skills`、`~/.codex/skills`、`~/.agents/skills`（加 `--project` 同步写入当前项目 `.trae/skills` 与 `.cursor/skills`，并自动清理旧版单体技能目录）：
 
 ```bash
-npx github:AIwelink/lyzhi-skills init
+npx lyzhi init
+# 或使用组织包名：npx @aiwelink/lyzhi-skills init
 ```
 
 ### 方式二：远程 Streamable HTTP MCP 接入（13 个细粒度工具）
@@ -61,27 +62,27 @@ npx github:AIwelink/lyzhi-skills init
 
 ```bash
 # 0. 浏览器一键设备授权登录（无需手动复制粘贴 Token）
-npx github:AIwelink/lyzhi-skills login
+npx lyzhi login
 
 # 1. 向真人求助（无需登录即可检索服务与查看服务者简历）
-npx github:AIwelink/lyzhi-skills search "保研文书" --tag "计算机保研" --category education
-npx github:AIwelink/lyzhi-skills provider usr_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-npx github:AIwelink/lyzhi-skills reserve-link svc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx --topic "希望梳理系统方向选导与PS结构"
-npx github:AIwelink/lyzhi-skills ask --description "脱敏后的具体求助卡点说明..." --budget-range 100-1000
+npx lyzhi search "保研文书" --tag "计算机保研" --category education
+npx lyzhi provider usr_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+npx lyzhi reserve-link svc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx --topic "希望梳理系统方向选导与PS结构"
+npx lyzhi ask --description "脱敏后的具体求助卡点说明..." --budget-range 100-1000
 
 # 2. 个人能力简历增量维护（lyzhi-resume）
-npx github:AIwelink/lyzhi-skills resume get
-npx github:AIwelink/lyzhi-skills resume set-intro --headline "985计科直博生 · 分布式系统与夏令营辅导"
-npx github:AIwelink/lyzhi-skills resume set-skills "Go微服务,Next.js全栈,保研规划,系统设计面试"
-npx github:AIwelink/lyzhi-skills resume add-experience --kind project --title "高并发协作平台" --description "核心架构与成果..." --start 2025-09
+npx lyzhi resume get
+npx lyzhi resume set-intro --headline "985计科直博生 · 分布式系统与夏令营辅导"
+npx lyzhi resume set-skills "Go微服务,Next.js全栈,保研规划,系统设计面试"
+npx lyzhi resume add-experience --kind project --title "高并发协作平台" --description "核心架构与成果..." --start 2025-09
 
 # 3. 服务策划、局部更新与上下架管理（lyzhi-service）
-npx github:AIwelink/lyzhi-skills service list
-npx github:AIwelink/lyzhi-skills service create --file service.json          # 默认存草稿 draft
-npx github:AIwelink/lyzhi-skills service create --file service.json --submit # 直接提交平台审核 pending_review
-npx github:AIwelink/lyzhi-skills service update svc_xxxx --tags "夏令营文书,直系选导" --price-cents 12900
-npx github:AIwelink/lyzhi-skills service pause svc_xxxx --reason "近期赶截稿，下周恢复"
-npx github:AIwelink/lyzhi-skills service resume svc_xxxx
+npx lyzhi service list
+npx lyzhi service create --file service.json          # 默认存草稿 draft
+npx lyzhi service create --file service.json --submit # 直接提交平台审核 pending_review
+npx lyzhi service update svc_xxxx --tags "夏令营文书,直系选导" --price-cents 12900
+npx lyzhi service pause svc_xxxx --reason "近期赶截稿，下周恢复"
+npx lyzhi service resume svc_xxxx
 ```
 
 ---
