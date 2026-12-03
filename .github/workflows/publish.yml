@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Optional version override (e.g. 1.2.1). Leave blank to use package.json version."
+        description: "Optional version override (e.g. 1.2.2). Leave blank to use package.json version."
         required: false
         type: string
 
@@ -21,9 +21,6 @@ permissions:
   contents: read
   id-token: write
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
-
 jobs:
   publish-lyzhi:
     name: Publish lyzhi (short CLI package)
@@ -33,17 +30,20 @@ jobs:
       id-token: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: "24"
 
       - name: Ensure npm >= 11.5.1
         run: npm install -g npm@latest
 
-      - name: Prepare and publish lyzhi
+      - name: Verify tarball contents
+        run: npm pack --dry-run
+
+      - name: Publish lyzhi to npm
         env:
           INPUT_VERSION: ${{ inputs.version }}
           REF_NAME: ${{ github.ref_name }}
@@ -63,7 +63,7 @@ jobs:
             exit 0
           fi
 
-          echo "--- Attempt 1: OIDC Trusted Publisher ---"
+          # Tier 1: OIDC Trusted Publisher (zero-secret)
           if npm publish --provenance --access public; then
             echo "Published lyzhi@${VER} via OIDC Trusted Publisher."
             exit 0
@@ -75,23 +75,16 @@ jobs:
           fi
 
           printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_FALLBACK_TOKEN" > ~/.npmrc
+          trap 'rm -f ~/.npmrc' EXIT
 
-          echo "--- Attempt 2: NPM_TOKEN + Sigstore provenance ---"
+          # Tier 2: NPM_TOKEN (Bypass 2FA) + Sigstore SLSA v1 Provenance
           if NPM_ID_TOKEN="bypass-oidc" npm publish --provenance --access public; then
-            rm -f ~/.npmrc
+            echo "Published lyzhi@${VER} via NPM_TOKEN with Sigstore provenance."
             exit 0
           fi
 
-          echo "--- Attempt 3: Pure NPM_TOKEN (OIDC disabled) ---"
-          if ! ACTIONS_ID_TOKEN_REQUEST_URL="" ACTIONS_ID_TOKEN_REQUEST_TOKEN="" npm publish --access public > /tmp/npm-t3.log 2>&1; then
-            rm -f ~/.npmrc
-            cat /tmp/npm-t3.log
-            ERR=$(grep "npm error" /tmp/npm-t3.log | head -n 6 | tr '\r\n' '  ' | sed 's/::/ /g')
-            echo "::error title=lyzhi NPM_TOKEN error::${ERR}"
-            exit 1
-          fi
-          rm -f ~/.npmrc
-          cat /tmp/npm-t3.log
+          # Tier 3: Pure NPM_TOKEN fallback
+          ACTIONS_ID_TOKEN_REQUEST_URL="" ACTIONS_ID_TOKEN_REQUEST_TOKEN="" npm publish --access public
 
   publish-scoped:
     name: Publish @aiwelink/lyzhi-skills (org package)
@@ -101,17 +94,20 @@ jobs:
       id-token: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: "24"
 
       - name: Ensure npm >= 11.5.1
         run: npm install -g npm@latest
 
-      - name: Prepare and publish @aiwelink/lyzhi-skills
+      - name: Verify tarball contents
+        run: npm pack --dry-run
+
+      - name: Publish @aiwelink/lyzhi-skills to npm
         env:
           INPUT_VERSION: ${{ inputs.version }}
           REF_NAME: ${{ github.ref_name }}
@@ -131,7 +127,7 @@ jobs:
             exit 0
           fi
 
-          echo "--- Attempt 1: OIDC Trusted Publisher ---"
+          # Tier 1: OIDC Trusted Publisher (zero-secret)
           if npm publish --provenance --access public; then
             echo "Published @aiwelink/lyzhi-skills@${VER} via OIDC Trusted Publisher."
             exit 0
@@ -143,20 +139,13 @@ jobs:
           fi
 
           printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_FALLBACK_TOKEN" > ~/.npmrc
+          trap 'rm -f ~/.npmrc' EXIT
 
-          echo "--- Attempt 2: NPM_TOKEN + Sigstore provenance ---"
+          # Tier 2: NPM_TOKEN (Bypass 2FA) + Sigstore SLSA v1 Provenance
           if NPM_ID_TOKEN="bypass-oidc" npm publish --provenance --access public; then
-            rm -f ~/.npmrc
+            echo "Published @aiwelink/lyzhi-skills@${VER} via NPM_TOKEN with Sigstore provenance."
             exit 0
           fi
 
-          echo "--- Attempt 3: Pure NPM_TOKEN (OIDC disabled) ---"
-          if ! ACTIONS_ID_TOKEN_REQUEST_URL="" ACTIONS_ID_TOKEN_REQUEST_TOKEN="" npm publish --access public > /tmp/npm-t3.log 2>&1; then
-            rm -f ~/.npmrc
-            cat /tmp/npm-t3.log
-            ERR=$(grep "npm error" /tmp/npm-t3.log | head -n 6 | tr '\r\n' '  ' | sed 's/::/ /g')
-            echo "::error title=scoped NPM_TOKEN error::${ERR}"
-            exit 1
-          fi
-          rm -f ~/.npmrc
-          cat /tmp/npm-t3.log
+          # Tier 3: Pure NPM_TOKEN fallback
+          ACTIONS_ID_TOKEN_REQUEST_URL="" ACTIONS_ID_TOKEN_REQUEST_TOKEN="" npm publish --access public
