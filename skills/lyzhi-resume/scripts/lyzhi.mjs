@@ -6,13 +6,67 @@ import { homedir, platform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CLI_VERSION = "1.3.0";
+const CLI_VERSION = "1.4.0";
 const DEFAULT_ORIGIN = process.env.LYZHI_ORIGIN?.trim() || "https://campus.lyzhi.cn";
-const CONFIG_DIR = join(homedir(), ".lyzhi");
-const CREDENTIALS_PATH = join(CONFIG_DIR, "credentials.json");
-const SKILL_NAMES = ["lyzhi-ask-human", "lyzhi-resume", "lyzhi-service"];
+const SKILL_NAMES = ["lyzhi-onboarding", "lyzhi-ask-human", "lyzhi-resume", "lyzhi-service"];
 const LEGACY_SKILL_NAMES = ["lyzhi-publish-service"];
 const VALID_SCOPES = ["market:read", "request:write", "provider:write"];
+const SAFE_REF_PATTERN = /^[A-Za-z0-9_-]{4,32}$/;
+
+function resolveHomeDir(flags = {}) {
+  const explicit =
+    (typeof flags.homedir === "string" && flags.homedir.trim()) ||
+    process.env.LYZHI_HOME?.trim();
+  return explicit ? resolve(explicit) : join(homedir(), ".lyzhi");
+}
+
+function detectInvokingHost(flags = {}) {
+  if (typeof flags.host === "string" && flags.host.trim()) {
+    return flags.host.trim().toLowerCase();
+  }
+  if (process.env.LYZHI_HOST?.trim()) return process.env.LYZHI_HOST.trim().toLowerCase();
+  if (process.env.CLAUDECODE || process.env.CLAUDE_PROJECT_DIR) return "claude-code";
+  if (process.env.CODEX_SANDBOX || process.env.CODEX_CI || process.env.CODEX_THREAD_ID) {
+    return "codex";
+  }
+  if (process.env.CURSOR_TRACE_ID) return "cursor";
+  if (process.env.TRAE_VERSION) return "trae";
+  return null;
+}
+
+function resolveRuntimeModel(flags = {}) {
+  if (typeof flags["runtime-model"] === "string" && flags["runtime-model"].trim()) {
+    return flags["runtime-model"].trim();
+  }
+  if (process.env.LYZHI_MODEL?.trim()) return process.env.LYZHI_MODEL.trim();
+  return null;
+}
+
+function loadSavedReferral(homeDir) {
+  const refPath = join(homeDir, "referral.json");
+  if (!existsSync(refPath)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(refPath, "utf8"));
+    return typeof parsed?.referralCode === "string" && SAFE_REF_PATTERN.test(parsed.referralCode)
+      ? parsed.referralCode.toUpperCase()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveReferral(homeDir, rawRef) {
+  if (typeof rawRef !== "string") return null;
+  const clean = rawRef.trim().toUpperCase();
+  if (!SAFE_REF_PATTERN.test(clean)) return null;
+  mkdirSync(homeDir, { recursive: true });
+  writeFileSync(
+    join(homeDir, "referral.json"),
+    `${JSON.stringify({ referralCode: clean, savedAt: new Date().toISOString() }, null, 2)}\n`,
+    { mode: 0o600 },
+  );
+  return clean;
+}
 const BOOLEAN_FLAGS = new Set([
   "submit",
   "publish",
@@ -76,10 +130,14 @@ function parseArgs(argv) {
 }
 
 function loadCredentials(flags = {}) {
+  const homeDir = resolveHomeDir(flags);
+  const credentialsPath = join(homeDir, "credentials.json");
   if (typeof flags.token === "string" && flags.token.trim()) {
     const tok = flags.token.trim();
     return {
       source: "flag",
+      homeDir,
+      credentialsPath,
       accessToken: tok,
       tokenPrefix: tok.slice(0, 16),
       origin: DEFAULT_ORIGIN,
@@ -89,23 +147,27 @@ function loadCredentials(flags = {}) {
     const tok = process.env.LYZHI_TOKEN.trim();
     return {
       source: "env",
+      homeDir,
+      credentialsPath,
       accessToken: tok,
       tokenPrefix: tok.slice(0, 16),
       origin: DEFAULT_ORIGIN,
     };
   }
-  if (!existsSync(CREDENTIALS_PATH)) return null;
+  if (!existsSync(credentialsPath)) return { source: "none", homeDir, credentialsPath };
   try {
-    const parsed = JSON.parse(readFileSync(CREDENTIALS_PATH, "utf8"));
-    return { source: "file", ...parsed };
+    const parsed = JSON.parse(readFileSync(credentialsPath, "utf8"));
+    return { source: "file", homeDir, credentialsPath, ...parsed };
   } catch {
-    return null;
+    return { source: "none", homeDir, credentialsPath };
   }
 }
 
-function saveCredentials(data) {
-  mkdirSync(CONFIG_DIR, { recursive: true });
-  writeFileSync(CREDENTIALS_PATH, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+function saveCredentials(homeDir, data) {
+  mkdirSync(homeDir, { recursive: true });
+  const credentialsPath = join(homeDir, "credentials.json");
+  writeFileSync(credentialsPath, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+  return credentialsPath;
 }
 
 function resolveOrigin(flags, creds) {
@@ -136,7 +198,11 @@ function openBrowser(url) {
   }
 }
 
-async function apiRequest(origin, path, { method = "GET", token, body, query, rawResponse = false } = {}) {
+async function apiRequest(
+  origin,
+  path,
+  { method = "GET", token, body, query, rawResponse = false, flags = {} } = {},
+) {
   const url = new URL(path, `${origin}/`);
   if (query) {
     for (const [k, v] of Object.entries(query)) {
@@ -145,7 +211,14 @@ async function apiRequest(origin, path, { method = "GET", token, body, query, ra
       }
     }
   }
-  const headers = { accept: "application/json" };
+  const hostName = detectInvokingHost(flags) || "cli";
+  const modelName = resolveRuntimeModel(flags);
+  const headers = {
+    accept: "application/json",
+    "x-lyzhi-host": hostName,
+    "x-lyzhi-client-version": CLI_VERSION,
+  };
+  if (modelName) headers["x-client-model"] = modelName;
   if (token) headers.authorization = `Bearer ${token}`;
   if (body !== undefined) headers["content-type"] = "application/json";
 
@@ -195,22 +268,48 @@ function resolveRequestedScopes(flags) {
 }
 
 async function cmdLogin(flags) {
+  const homeDir = resolveHomeDir(flags);
   const origin = resolveOrigin(flags, null);
+  const hostName = detectInvokingHost(flags);
+  const modelName = resolveRuntimeModel(flags);
   const clientName =
-    typeof flags.name === "string" ? flags.name : `Lyzhi CLI (${platform()})`;
+    typeof flags.name === "string"
+      ? flags.name
+      : hostName
+        ? `Lyzhi (${hostName} on ${platform()})`
+        : `Lyzhi CLI (${platform()})`;
   const scopes = resolveRequestedScopes(flags);
+
+  if (typeof flags.ref === "string" && flags.ref.trim()) {
+    saveReferral(homeDir, flags.ref);
+  }
+  const referralCode =
+    (typeof flags.ref === "string" && SAFE_REF_PATTERN.test(flags.ref.trim())
+      ? flags.ref.trim().toUpperCase()
+      : null) || loadSavedReferral(homeDir);
+
+  let draft;
+  const draftFilePath = flags["draft-file"] || flags.draft;
+  if (typeof draftFilePath === "string" && draftFilePath.trim()) {
+    draft = JSON.parse(readFileSync(resolve(process.cwd(), draftFilePath.trim()), "utf8"));
+  }
 
   const started = await apiRequest(origin, "/api/v1/agent/auth/device/start", {
     method: "POST",
+    flags,
     body: {
       clientName,
       scopes,
+      ...(referralCode ? { referralCode } : {}),
+      ...(hostName ? { clientHost: hostName } : {}),
+      ...(modelName ? { clientModel: modelName } : {}),
+      ...(draft ? { draft } : {}),
     },
   });
 
   console.error(`\n[荔知 Lyzhi] 网页授权核验码：${started.userCode}`);
   console.error(
-    `[荔知 Lyzhi] 正在跳转至网页端确认授权（可在网页勾选细分权限与有效期）：\n  ${started.verificationUrlComplete}\n`,
+    `[荔知 Lyzhi] 正在跳转至网页端确认授权（可在网页核对预填草稿、勾选细分权限与有效期）：\n  ${started.verificationUrlComplete}\n`,
   );
 
   if (!flags["no-open"] && !flags["no-browser"]) {
@@ -224,6 +323,7 @@ async function cmdLogin(flags) {
     await sleep(intervalMs);
     const polled = await apiRequest(origin, "/api/v1/agent/auth/device/poll", {
       method: "POST",
+      flags,
       body: { deviceCode: started.deviceCode },
     });
 
@@ -238,7 +338,7 @@ async function cmdLogin(flags) {
       throw new Error("设备授权码已过期，请重新执行 `npx lyzhi auth login`。");
     }
     if (polled.status === "approved") {
-      saveCredentials({
+      const credentialsPath = saveCredentials(homeDir, {
         origin,
         accessToken: polled.accessToken,
         tokenPrefix: polled.token.tokenPrefix,
@@ -251,10 +351,13 @@ async function cmdLogin(flags) {
         {
           ok: true,
           origin,
+          homeDir,
           user: polled.user,
           scopes: polled.token.scopes,
           expiresAt: polled.token.expiresAt,
-          credentialsPath: CREDENTIALS_PATH,
+          referralClaimed: Boolean(polled.referralClaimed),
+          draftApplied: Boolean(polled.draftApplied),
+          credentialsPath,
         },
         flags,
       );
@@ -268,17 +371,17 @@ async function cmdLogin(flags) {
 async function handleAuthCommand(positionals, flags, origin, creds) {
   const sub = positionals[0] || "help";
   if (sub === "help" || flags.help) {
-    console.log(`荔知鉴权与令牌管理（参考飞书 lark-cli 网页授权模式）
+    console.log(`荔知鉴权与逆向草稿认领（融合飞书网页授权 + EigenFlux 草稿交棒）
 
 用法：
-  lyzhi auth login [--scopes market:read,request:write,provider:write] [--name "设备名"] [--no-open]
-      发起设备码并自动跳转至网页端确认授权（支持在网页端勾选细分权限与令牌有效期）
+  lyzhi auth login [--ref <邀请码>] [--draft-file <bundle.json>] [--scopes ...] [--no-open]
+      发起设备码并跳转网页端确认授权（支持携带邀请码归因与本地预填草稿一键认领）
 
   lyzhi auth status [--verify]
-      查看当前生效的令牌来源（命令行参数 / 环境变量 / 本地凭证文件）、权限作用域，加 --verify 在线核验令牌有效性
+      查看当前生效的令牌来源、LYZHI_HOME 路径与作用域，加 --verify 在线核验令牌与专属邀请码
 
   lyzhi auth logout [--local-only]
-      在服务端吊销当前个人访问令牌并清除本机 ~/.lyzhi/credentials.json（加 --local-only 仅清除本地文件）
+      在服务端吊销当前个人访问令牌并清除 LYZHI_HOME/credentials.json
 `);
     return;
   }
@@ -293,7 +396,9 @@ async function handleAuthCommand(positionals, flags, origin, creds) {
           {
             authenticated: false,
             origin,
-            credentialsPath: CREDENTIALS_PATH,
+            homeDir: creds?.homeDir,
+            credentialsPath: creds?.credentialsPath,
+            referralCode: loadSavedReferral(creds?.homeDir || resolveHomeDir(flags)),
             hint: "运行 `npx lyzhi auth login` 跳转网页一键授权，或传入 `--token lyz_pat_...` / 设置 LYZHI_TOKEN。",
           },
           flags,
@@ -304,6 +409,7 @@ async function handleAuthCommand(positionals, flags, origin, creds) {
         authenticated: true,
         source: creds.source || "file",
         origin,
+        homeDir: creds.homeDir,
         tokenPrefix: creds.tokenPrefix || `${creds.accessToken.slice(0, 16)}`,
         scopes: creds.scopes || null,
         expiresAt: creds.expiresAt || null,
@@ -312,6 +418,7 @@ async function handleAuthCommand(positionals, flags, origin, creds) {
       if (flags.verify) {
         const live = await apiRequest(origin, "/api/v1/agent/whoami", {
           token: creds.accessToken,
+          flags,
         });
         printOutput({ ...statusPayload, verified: true, live }, flags);
         return;
@@ -326,6 +433,7 @@ async function handleAuthCommand(positionals, flags, origin, creds) {
           const res = await apiRequest(origin, "/api/v1/agent/auth/logout", {
             method: "POST",
             token: creds.accessToken,
+            flags,
           });
           serverRevoked = Boolean(res?.revoked);
         } catch {
@@ -333,11 +441,14 @@ async function handleAuthCommand(positionals, flags, origin, creds) {
         }
       }
       let localRemoved = false;
-      if (existsSync(CREDENTIALS_PATH)) {
-        rmSync(CREDENTIALS_PATH, { force: true });
+      if (creds?.credentialsPath && existsSync(creds.credentialsPath)) {
+        rmSync(creds.credentialsPath, { force: true });
         localRemoved = true;
       }
-      printOutput({ ok: true, serverRevoked, localRemoved, credentialsPath: CREDENTIALS_PATH }, flags);
+      printOutput(
+        { ok: true, serverRevoked, localRemoved, credentialsPath: creds?.credentialsPath },
+        flags,
+      );
       return;
     }
     default:
@@ -345,7 +456,43 @@ async function handleAuthCommand(positionals, flags, origin, creds) {
   }
 }
 
+function resolveHostTargets(hostFlag, projectFlag) {
+  const cwd = process.cwd();
+  const home = homedir();
+  const normalized = typeof hostFlag === "string" ? hostFlag.trim().toLowerCase() : "all";
+  switch (normalized) {
+    case "claude":
+    case "claude-code":
+      return [projectFlag ? join(cwd, ".claude", "skills") : join(home, ".claude", "skills")];
+    case "codex":
+      return [projectFlag ? join(cwd, ".codex", "skills") : join(home, ".codex", "skills")];
+    case "cursor":
+      return [projectFlag ? join(cwd, ".cursor", "skills") : join(home, ".cursor", "skills")];
+    case "trae":
+      return [projectFlag ? join(cwd, ".trae", "skills") : join(home, ".trae", "skills")];
+    case "openclaw":
+    case "generic":
+    case "agents":
+      return [join(home, ".agents", "skills")];
+    default: {
+      const all = [
+        join(home, ".claude", "skills"),
+        join(home, ".codex", "skills"),
+        join(home, ".agents", "skills"),
+      ];
+      if (projectFlag) {
+        all.push(join(cwd, ".trae", "skills"), join(cwd, ".cursor", "skills"));
+      }
+      return all;
+    }
+  }
+}
+
 function cmdInit(flags) {
+  const homeDir = resolveHomeDir(flags);
+  mkdirSync(homeDir, { recursive: true });
+  const savedRef = typeof flags.ref === "string" ? saveReferral(homeDir, flags.ref) : loadSavedReferral(homeDir);
+
   const scriptDir = dirname(fileURLToPath(import.meta.url));
   const candidates = [resolve(scriptDir, "..", "skills"), resolve(scriptDir, "..", "..")];
   const skillsSrc = candidates.find((dir) => existsSync(join(dir, "lyzhi-resume")));
@@ -353,15 +500,8 @@ function cmdInit(flags) {
     throw new Error(`未找到 skills 源目录（当前脚本路径：${scriptDir}）。`);
   }
 
-  const targets = [
-    join(homedir(), ".claude", "skills"),
-    join(homedir(), ".codex", "skills"),
-    join(homedir(), ".agents", "skills"),
-  ];
-  if (flags.project) {
-    const cwd = process.cwd();
-    targets.push(join(cwd, ".trae", "skills"), join(cwd, ".cursor", "skills"));
-  }
+  const explicitHost = typeof flags.host === "string" ? flags.host : null;
+  const targets = resolveHostTargets(explicitHost || "all", Boolean(flags.project));
 
   const installed = [];
   const cleanedLegacy = [];
@@ -387,11 +527,38 @@ function cmdInit(flags) {
   printOutput(
     {
       ok: true,
+      version: CLI_VERSION,
+      homeDir,
+      host: explicitHost || "all",
+      ...(savedRef ? { referralCode: savedRef } : {}),
       skills: SKILL_NAMES,
       installedCount: installed.length,
       installedPaths: installed,
       ...(cleanedLegacy.length > 0 ? { cleanedLegacyPaths: cleanedLegacy } : {}),
-      nextStep: "运行 `npx lyzhi auth login` 跳转网页完成一键授权绑定。",
+      nextStep: "阅读 `lyzhi-onboarding` 引导流或运行 `npx lyzhi auth login` 跳转网页一键授权绑定。",
+    },
+    flags,
+  );
+}
+
+function cmdAgentInit(flags, creds, origin) {
+  const homeDir = resolveHomeDir(flags);
+  mkdirSync(homeDir, { recursive: true });
+  if (typeof flags.ref === "string" && flags.ref.trim()) {
+    saveReferral(homeDir, flags.ref);
+  }
+  const referralCode = loadSavedReferral(homeDir);
+  printOutput(
+    {
+      ok: true,
+      version: CLI_VERSION,
+      origin,
+      homeDir,
+      detectedHost: detectInvokingHost(flags) || "cli",
+      runtimeModel: resolveRuntimeModel(flags),
+      authenticated: Boolean(creds?.accessToken),
+      tokenPrefix: creds?.tokenPrefix || null,
+      referralCode,
     },
     flags,
   );
@@ -845,6 +1012,33 @@ async function handleServiceCommand(positionals, flags, origin, creds) {
   }
 }
 
+async function handleFeedCommand(positionals, flags, origin, creds) {
+  const sub = positionals[0] || "poll";
+  if (sub === "help" || flags.help) {
+    console.log(`荔知机会信号订阅轮询（参考 EigenFlux Feed Poll）
+
+用法：
+  lyzhi feed poll [--keywords "<补充关键词>"] [--budget-range <区间>] [--since-hours 72] [--limit 10]
+      已登录时自动结合个人简历 skills 与在售服务 tags，从公开委托池筛选高信噪比对口求助委托并打分排序
+`);
+    return;
+  }
+  if (sub !== "poll") {
+    throw new Error(`未知的 feed 子命令：${sub}。请运行 \`lyzhi feed poll\`。`);
+  }
+  const data = await apiRequest(origin, "/api/v1/agent/feed/poll", {
+    token: creds?.accessToken,
+    flags,
+    query: {
+      keywords: typeof flags.keywords === "string" ? flags.keywords : undefined,
+      budgetRange: typeof flags["budget-range"] === "string" ? flags["budget-range"] : undefined,
+      sinceHours: flags["since-hours"] !== undefined ? Number(flags["since-hours"]) : 72,
+      limit: flags.limit !== undefined ? Number(flags.limit) : 10,
+    },
+  });
+  printOutput(data, flags);
+}
+
 async function main() {
   const { cmd, positionals, flags } = parseArgs(process.argv.slice(2));
   if (flags.version || cmd === "version") {
@@ -854,24 +1048,37 @@ async function main() {
 
   const creds = loadCredentials(flags);
   const origin = resolveOrigin(flags, creds);
-  const subcommandGroups = new Set(["auth", "request", "reservation", "resume", "service"]);
+  const subcommandGroups = new Set([
+    "auth",
+    "agent",
+    "feed",
+    "request",
+    "reservation",
+    "resume",
+    "service",
+  ]);
 
   if (cmd === "help" || (flags.help && !subcommandGroups.has(cmd))) {
-    console.log(`荔知（Lyzhi）Agent & CLI v${CLI_VERSION} — 框架无关的受控命令行与 AI 桥接底座
+    console.log(`荔知（Lyzhi）Agent & CLI v${CLI_VERSION} — 连接真实的人与有价值的经验
+
+一句话让任意 AI 入网：
+  阅读 ${origin}/install.md 帮我连接荔知
 
 全局参数：
+  --homedir <路径>         指定独立身份目录（默认 ~/.lyzhi，或环境变量 LYZHI_HOME）
   --token <lyz_pat_...>    单次指定个人访问令牌（或使用环境变量 LYZHI_TOKEN）
+  --runtime-model <模型>   上报当前调用模型标识（或环境变量 LYZHI_MODEL）
   --origin <https://...>   指定平台服务地址（默认 https://campus.lyzhi.cn）
   --envelope               统一输出 { ok, version, data } 机器解析信封
 
-零、安装、飞书式网页鉴权与通用 Schema 自省：
-  lyzhi init [--project]                          将三大专项 Skill 安装到本机 Claude Code / Codex / Agents 目录
-  lyzhi auth login [--scopes ...] [--no-open]     跳转网页端一键授权（支持勾选细分权限与有效期）
-  lyzhi auth status [--verify]                    查看当前令牌来源与作用域（加 --verify 在线核验）
-  lyzhi auth logout [--local-only]                服务端吊销当前令牌并清除本地凭证
-  lyzhi tools [--format raw|openai|anthropic]     输出全部受控工具与 Function Calling JSON Schema
-  lyzhi schema <tool_name>                        查看单个工具的输入 Schema、权限作用域与安全边界
-  lyzhi openapi                                   输出 OpenAPI 3.1.0 完整规范（供 Dify / Coze / LangGraph 接入）
+零、按宿主精准安装、逆向草稿认领与 Schema 自省：
+  lyzhi init [--host claude-code|codex|cursor|trae|generic] [--ref <推广码>]
+  lyzhi agent init                                核验稳定 LYZHI_HOME、宿主环境与邀请码状态
+  lyzhi auth login [--ref <码>] [--draft-file <json>] [--no-open]
+  lyzhi auth status [--verify] | lyzhi auth logout [--local-only]
+  lyzhi invite                                    获取我的专属 4% 推广码与一句话 AI 裂变口令
+  lyzhi feed poll [--keywords "..."]              服务者订阅轮询对口的最新公开求助委托
+  lyzhi tools [--format raw|openai|anthropic] | lyzhi schema <tool> | lyzhi openapi
 
 一、向真人求助与委托管理（lyzhi-ask-human）：
   lyzhi search ["<关键词>"] [--tag <标签>] [--category <分类>] [--max-price-yuan <元>]
@@ -883,22 +1090,10 @@ async function main() {
   lyzhi reservation get <rsv_id>                  只读查看预约状态与网页端履约确认链接
 
 二、个人能力简历专项（lyzhi-resume）：
-  lyzhi resume get                                读取我的完整个人简历与经历条目 ID
-  lyzhi resume set-intro [--headline "..."] [--bio "..."] [--publish]
-  lyzhi resume set-skills "技能1,技能2,..." [--publish]
-  lyzhi resume set-visibility [--school public|after_reservation|private] [--publish]
-  lyzhi resume add-experience --kind <project|...> --title "..." --description "..." [--publish]
-  lyzhi resume remove-experience --id <pex_id> [--publish]
-  lyzhi resume patch --file resume-patch.json [--publish]
+  lyzhi resume get | set-intro | set-skills | set-visibility | add-experience | remove-experience | patch
 
 三、服务策划与上下架专项（lyzhi-service）：
-  lyzhi service list | get <svc_id>
-  lyzhi service create --file service.json [--submit]
-  lyzhi service update <svc_id> --file service-patch.json [--submit]
-  lyzhi service submit <svc_id> | pause <svc_id> [--reason "..."] | resume <svc_id>
-
-兼容快捷命令：
-  lyzhi login | lyzhi whoami | lyzhi bundle-get | lyzhi bundle-push --file bundle.json [--submit]
+  lyzhi service list | get <svc_id> | create | update | submit | pause | resume
 `);
     return;
   }
@@ -907,6 +1102,14 @@ async function main() {
     case "init":
       cmdInit(flags);
       return;
+    case "agent": {
+      const sub = positionals[0] || "init";
+      if (sub === "init") {
+        cmdAgentInit(flags, creds, origin);
+        return;
+      }
+      throw new Error(`未知的 agent 子命令：${sub}。可用：\`lyzhi agent init\`。`);
+    }
     case "auth":
       await handleAuthCommand(positionals, flags, origin, creds);
       return;
@@ -915,6 +1118,15 @@ async function main() {
       return;
     case "logout":
       await handleAuthCommand(["logout"], flags, origin, creds);
+      return;
+    case "invite": {
+      const token = requireToken(creds);
+      const data = await apiRequest(origin, "/api/v1/agent/me/invite", { token, flags });
+      printOutput(data, flags);
+      return;
+    }
+    case "feed":
+      await handleFeedCommand(positionals, flags, origin, creds);
       return;
     case "whoami": {
       const token = requireToken(creds);
