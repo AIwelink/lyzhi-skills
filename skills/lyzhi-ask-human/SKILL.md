@@ -70,10 +70,10 @@ node "<skill-dir>/scripts/lyzhi.mjs" reserve-link svc_xxxxxxxxxxxxxxxxxxxxxxxxxx
 
 ### 第 4 步：若无现成匹配服务，脱敏发布公开求助委托（需登录）
 
-1. 检查登录态（未登录则执行 `login` 自动打开浏览器一键设备授权）：
+1. 检查登录态（未登录则执行 `auth login` 自动跳转网页端一键授权，支持勾选细分权限与有效期）：
    ```bash
-   node "<skill-dir>/scripts/lyzhi.mjs" whoami
-   node "<skill-dir>/scripts/lyzhi.mjs" login
+   node "<skill-dir>/scripts/lyzhi.mjs" auth status --verify
+   node "<skill-dir>/scripts/lyzhi.mjs" auth login
    ```
 2. 按 [`references/request-writing-guide.md`](./references/request-writing-guide.md) 帮用户起草脱敏求助描述（10～2000 字）与预算区间（`under-100` | `100-1000` | `1000-10000` | `over-10000`），经用户确认后执行：
    ```bash
@@ -81,4 +81,8 @@ node "<skill-dir>/scripts/lyzhi.mjs" reserve-link svc_xxxxxxxxxxxxxxxxxxxxxxxxxx
      --description "Next.js + PostgreSQL 独立项目在高并发下出现偶发死锁，已排查索引与事务隔离级别，希望找熟悉 Drizzle/PG 锁机制的开发者 45 分钟屏幕共享协助定位思路" \
      --budget-range 100-1000
    ```
-3. 将返回的 `publicUrl` 交给用户，方便随时查看真人专家的接单响应。
+3. 将返回的 `publicUrl` 交给用户；后续可随时跟踪委托与只读预约进度（预约接单、拒单、签约与支付均由真人在返回的 `webDetailUrl` 网页完成）：
+   ```bash
+   node "<skill-dir>/scripts/lyzhi.mjs" request list
+   node "<skill-dir>/scripts/lyzhi.mjs" reservation list --role all
+   ```

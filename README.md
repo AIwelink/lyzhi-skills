@@ -33,7 +33,7 @@ npx lyzhi init
 # 或使用组织包名：npx @aiwelink/lyzhi-skills init
 ```
 
-### 方式二：远程 Streamable HTTP MCP 接入（13 个细粒度工具）
+### 方式二：远程 Streamable HTTP MCP 与通用 OpenAPI 3.1 / Function Calling 发现（17 个受控工具）
 
 对于支持远程 HTTP MCP 的客户端（Claude Code、Cursor、Trae、WorkBuddy 等），无需常驻本地进程，直接配置：
 
@@ -50,7 +50,11 @@ npx lyzhi init
 }
 ```
 
-> 个人访问令牌（`lyz_pat_...`）可通过下方 `login` 命令自动授权写入本机，或在网页端 [设置 → AI 技能与令牌接入](https://campus.lyzhi.cn/me/ai-access) 一键生成与随时吊销。
+对于 **LangGraph、OpenAI / Anthropic SDK、Dify、Coze、FastGPT、Mastra** 等任意 AI 框架，可直接零配置拉取框架无关规范：
+- **OpenAPI 3.1 规范**：`https://campus.lyzhi.cn/api/v1/agent/openapi.json`（或运行 `npx lyzhi openapi`）
+- **Function Calling 工具目录**：`https://campus.lyzhi.cn/api/v1/agent/tools`（或运行 `npx lyzhi tools --format openai|anthropic`）
+
+> 个人访问令牌（`lyz_pat_...`）可通过下方 `npx lyzhi auth login` 自动跳转网页端授权（支持在网页按需勾选细分权限作用域与有效期），或在网页端 [个人空间 → AI 技能与 CLI 接入](https://campus.lyzhi.cn/me/ai-access) 一键签发与吊销。
 
 ### 方式三：豆包 / Kimi / 纯网页端 AI 接入（支持语音口述）
 
@@ -61,14 +65,22 @@ npx lyzhi init
 ## 命令行（CLI）细粒度操作速览
 
 ```bash
-# 0. 浏览器一键设备授权登录（无需手动复制粘贴 Token）
-npx lyzhi login
+# 0. 飞书式网页端一键授权登录、在线核验与安全登出（自动吊销服务端令牌）
+npx lyzhi auth login
+npx lyzhi auth status --verify
+npx lyzhi auth logout
 
-# 1. 向真人求助（无需登录即可检索服务与查看服务者简历）
-npx lyzhi search "保研文书" --tag "计算机保研" --category education
+# 0.5 框架无关工具 Schema 自省（供 LangGraph / OpenAI / Anthropic / Dify 接入）
+npx lyzhi tools --format openai
+npx lyzhi schema lyzhi_upsert_service
+
+# 1. 向真人求助、委托管理与预约进度只读查询
+npx lyzhi search "保研文书" --tag "计算机保研" --category education --max-price-yuan 150
 npx lyzhi provider usr_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 npx lyzhi reserve-link svc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx --topic "希望梳理系统方向选导与PS结构"
 npx lyzhi ask --description "脱敏后的具体求助卡点说明..." --budget-range 100-1000
+npx lyzhi request list
+npx lyzhi reservation list --role all
 
 # 2. 个人能力简历增量维护（lyzhi-resume）
 npx lyzhi resume get

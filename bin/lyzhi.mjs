@@ -6,12 +6,25 @@ import { homedir, platform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const CLI_VERSION = "1.3.0";
 const DEFAULT_ORIGIN = process.env.LYZHI_ORIGIN?.trim() || "https://campus.lyzhi.cn";
 const CONFIG_DIR = join(homedir(), ".lyzhi");
 const CREDENTIALS_PATH = join(CONFIG_DIR, "credentials.json");
 const SKILL_NAMES = ["lyzhi-ask-human", "lyzhi-resume", "lyzhi-service"];
 const LEGACY_SKILL_NAMES = ["lyzhi-publish-service"];
-const BOOLEAN_FLAGS = new Set(["submit", "publish", "project", "no-open", "help"]);
+const VALID_SCOPES = ["market:read", "request:write", "provider:write"];
+const BOOLEAN_FLAGS = new Set([
+  "submit",
+  "publish",
+  "project",
+  "no-open",
+  "no-browser",
+  "verify",
+  "local-only",
+  "envelope",
+  "version",
+  "help",
+]);
 
 function parseBooleanFlag(val) {
   if (typeof val === "boolean") return val;
@@ -29,6 +42,10 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "-h") {
       flags.help = true;
+      continue;
+    }
+    if (arg === "-v") {
+      flags.version = true;
       continue;
     }
     if (arg.startsWith("--")) {
@@ -58,16 +75,29 @@ function parseArgs(argv) {
   return { cmd: positionals[0] || "help", positionals: positionals.slice(1), flags };
 }
 
-function loadCredentials() {
-  if (process.env.LYZHI_TOKEN?.trim()) {
+function loadCredentials(flags = {}) {
+  if (typeof flags.token === "string" && flags.token.trim()) {
+    const tok = flags.token.trim();
     return {
-      accessToken: process.env.LYZHI_TOKEN.trim(),
+      source: "flag",
+      accessToken: tok,
+      tokenPrefix: tok.slice(0, 16),
+      origin: DEFAULT_ORIGIN,
+    };
+  }
+  if (process.env.LYZHI_TOKEN?.trim()) {
+    const tok = process.env.LYZHI_TOKEN.trim();
+    return {
+      source: "env",
+      accessToken: tok,
+      tokenPrefix: tok.slice(0, 16),
       origin: DEFAULT_ORIGIN,
     };
   }
   if (!existsSync(CREDENTIALS_PATH)) return null;
   try {
-    return JSON.parse(readFileSync(CREDENTIALS_PATH, "utf8"));
+    const parsed = JSON.parse(readFileSync(CREDENTIALS_PATH, "utf8"));
+    return { source: "file", ...parsed };
   } catch {
     return null;
   }
@@ -87,6 +117,14 @@ function resolveOrigin(flags, creds) {
   return raw.replace(/\/+$/, "");
 }
 
+function printOutput(data, flags = {}) {
+  if (flags.envelope) {
+    console.log(JSON.stringify({ ok: true, version: CLI_VERSION, data }, null, 2));
+    return;
+  }
+  console.log(JSON.stringify(data, null, 2));
+}
+
 function openBrowser(url) {
   const os = platform();
   if (os === "win32") {
@@ -98,7 +136,7 @@ function openBrowser(url) {
   }
 }
 
-async function apiRequest(origin, path, { method = "GET", token, body, query } = {}) {
+async function apiRequest(origin, path, { method = "GET", token, body, query, rawResponse = false } = {}) {
   const url = new URL(path, `${origin}/`);
   if (query) {
     for (const [k, v] of Object.entries(query)) {
@@ -123,7 +161,7 @@ async function apiRequest(origin, path, { method = "GET", token, body, query } =
       payload?.detail || payload?.message || `HTTP ${response.status} (${url.pathname})`;
     throw new Error(detail);
   }
-  return payload?.data ?? payload;
+  return rawResponse ? payload : (payload?.data ?? payload);
 }
 
 function sleep(ms) {
@@ -148,23 +186,34 @@ function splitCsvList(raw) {
     .filter(Boolean);
 }
 
+function resolveRequestedScopes(flags) {
+  if (typeof flags.scopes !== "string" || !flags.scopes.trim()) {
+    return [...VALID_SCOPES];
+  }
+  const picked = splitCsvList(flags.scopes).filter((s) => VALID_SCOPES.includes(s));
+  return Array.from(new Set(["market:read", ...picked]));
+}
+
 async function cmdLogin(flags) {
   const origin = resolveOrigin(flags, null);
   const clientName =
     typeof flags.name === "string" ? flags.name : `Lyzhi CLI (${platform()})`;
+  const scopes = resolveRequestedScopes(flags);
 
   const started = await apiRequest(origin, "/api/v1/agent/auth/device/start", {
     method: "POST",
     body: {
       clientName,
-      scopes: ["market:read", "request:write", "provider:write"],
+      scopes,
     },
   });
 
-  console.error(`\n[荔知 Lyzhi] 设备授权码：${started.userCode}`);
-  console.error(`[荔知 Lyzhi] 请在浏览器打开并点击确认授权：\n  ${started.verificationUrlComplete}\n`);
+  console.error(`\n[荔知 Lyzhi] 网页授权核验码：${started.userCode}`);
+  console.error(
+    `[荔知 Lyzhi] 正在跳转至网页端确认授权（可在网页勾选细分权限与有效期）：\n  ${started.verificationUrlComplete}\n`,
+  );
 
-  if (!flags["no-open"]) {
+  if (!flags["no-open"] && !flags["no-browser"]) {
     openBrowser(started.verificationUrlComplete);
   }
 
@@ -183,10 +232,10 @@ async function cmdLogin(flags) {
       continue;
     }
     if (polled.status === "denied") {
-      throw new Error("设备授权已被拒绝。");
+      throw new Error("网页端已拒绝本次设备授权请求。");
     }
     if (polled.status === "expired") {
-      throw new Error("设备授权码已过期，请重新执行 login。");
+      throw new Error("设备授权码已过期，请重新执行 `npx lyzhi auth login`。");
     }
     if (polled.status === "approved") {
       saveCredentials({
@@ -194,27 +243,106 @@ async function cmdLogin(flags) {
         accessToken: polled.accessToken,
         tokenPrefix: polled.token.tokenPrefix,
         scopes: polled.token.scopes,
+        expiresAt: polled.token.expiresAt,
         user: polled.user,
         savedAt: new Date().toISOString(),
       });
-      console.log(
-        JSON.stringify(
-          {
-            ok: true,
-            origin,
-            user: polled.user,
-            scopes: polled.token.scopes,
-            credentialsPath: CREDENTIALS_PATH,
-          },
-          null,
-          2,
-        ),
+      printOutput(
+        {
+          ok: true,
+          origin,
+          user: polled.user,
+          scopes: polled.token.scopes,
+          expiresAt: polled.token.expiresAt,
+          credentialsPath: CREDENTIALS_PATH,
+        },
+        flags,
       );
       return;
     }
   }
 
   throw new Error("等待网页确认超时，请重试。");
+}
+
+async function handleAuthCommand(positionals, flags, origin, creds) {
+  const sub = positionals[0] || "help";
+  if (sub === "help" || flags.help) {
+    console.log(`荔知鉴权与令牌管理（参考飞书 lark-cli 网页授权模式）
+
+用法：
+  lyzhi auth login [--scopes market:read,request:write,provider:write] [--name "设备名"] [--no-open]
+      发起设备码并自动跳转至网页端确认授权（支持在网页端勾选细分权限与令牌有效期）
+
+  lyzhi auth status [--verify]
+      查看当前生效的令牌来源（命令行参数 / 环境变量 / 本地凭证文件）、权限作用域，加 --verify 在线核验令牌有效性
+
+  lyzhi auth logout [--local-only]
+      在服务端吊销当前个人访问令牌并清除本机 ~/.lyzhi/credentials.json（加 --local-only 仅清除本地文件）
+`);
+    return;
+  }
+
+  switch (sub) {
+    case "login":
+      await cmdLogin(flags);
+      return;
+    case "status": {
+      if (!creds?.accessToken) {
+        printOutput(
+          {
+            authenticated: false,
+            origin,
+            credentialsPath: CREDENTIALS_PATH,
+            hint: "运行 `npx lyzhi auth login` 跳转网页一键授权，或传入 `--token lyz_pat_...` / 设置 LYZHI_TOKEN。",
+          },
+          flags,
+        );
+        return;
+      }
+      const statusPayload = {
+        authenticated: true,
+        source: creds.source || "file",
+        origin,
+        tokenPrefix: creds.tokenPrefix || `${creds.accessToken.slice(0, 16)}`,
+        scopes: creds.scopes || null,
+        expiresAt: creds.expiresAt || null,
+        savedUser: creds.user || null,
+      };
+      if (flags.verify) {
+        const live = await apiRequest(origin, "/api/v1/agent/whoami", {
+          token: creds.accessToken,
+        });
+        printOutput({ ...statusPayload, verified: true, live }, flags);
+        return;
+      }
+      printOutput(statusPayload, flags);
+      return;
+    }
+    case "logout": {
+      let serverRevoked = false;
+      if (creds?.accessToken && !flags["local-only"]) {
+        try {
+          const res = await apiRequest(origin, "/api/v1/agent/auth/logout", {
+            method: "POST",
+            token: creds.accessToken,
+          });
+          serverRevoked = Boolean(res?.revoked);
+        } catch {
+          serverRevoked = false;
+        }
+      }
+      let localRemoved = false;
+      if (existsSync(CREDENTIALS_PATH)) {
+        rmSync(CREDENTIALS_PATH, { force: true });
+        localRemoved = true;
+      }
+      printOutput({ ok: true, serverRevoked, localRemoved, credentialsPath: CREDENTIALS_PATH }, flags);
+      return;
+    }
+    default:
+      throw new Error(`未知的 auth 子命令：${sub}。请运行 \`lyzhi auth help\` 查看帮助。`);
+  }
 }
 
 function cmdInit(flags) {
@@ -256,29 +384,161 @@ function cmdInit(flags) {
     }
   }
 
-  console.log(
-    JSON.stringify(
-      {
-        ok: true,
-        skills: SKILL_NAMES,
-        installedCount: installed.length,
-        installedPaths: installed,
-        ...(cleanedLegacy.length > 0 ? { cleanedLegacyPaths: cleanedLegacy } : {}),
-        nextStep: "运行 `npx lyzhi login` 完成网页一键授权绑定。",
-      },
-      null,
-      2,
-    ),
+  printOutput(
+    {
+      ok: true,
+      skills: SKILL_NAMES,
+      installedCount: installed.length,
+      installedPaths: installed,
+      ...(cleanedLegacy.length > 0 ? { cleanedLegacyPaths: cleanedLegacy } : {}),
+      nextStep: "运行 `npx lyzhi auth login` 跳转网页完成一键授权绑定。",
+    },
+    flags,
   );
 }
 
 function requireToken(creds) {
   if (!creds?.accessToken) {
     throw new Error(
-      "尚未登录荔知。请先运行 `login` 命令在浏览器一键授权，或设置环境变量 LYZHI_TOKEN=lyz_pat_...。",
+      "尚未登录荔知。请先运行 `npx lyzhi auth login` 在网页端一键授权，或传入 `--token lyz_pat_...` / 设置环境变量 LYZHI_TOKEN。",
     );
   }
   return creds.accessToken;
+}
+
+async function handleRequestCommand(positionals, flags, origin, creds) {
+  const sub = positionals[0] || "help";
+  if (sub === "help" || flags.help) {
+    console.log(`荔知公开求助委托管理（Ask a Human）
+
+用法：
+  lyzhi request list
+      查看我已发布的所有求助委托列表与公开链接
+
+  lyzhi request get <req_id>
+      查看本人单条求助委托详情
+
+  lyzhi request create --description "<脱敏求助问题>=10字" [--budget-range under-100|100-1000|1000-10000|over-10000]
+      发布一条新的公开求助委托（等价于 lyzhi ask）
+
+  lyzhi request update <req_id> [--title "<标题<=40字>"] [--description "<更新描述>"] [--budget-range <区间>]
+      补充或修改本人已发布的求助委托
+`);
+    return;
+  }
+
+  const token = requireToken(creds);
+
+  switch (sub) {
+    case "list": {
+      const data = await apiRequest(origin, "/api/v1/agent/me/requests", { token });
+      printOutput(data, flags);
+      return;
+    }
+    case "get": {
+      const requestId = positionals[1] || flags.id;
+      if (!requestId) throw new Error("请提供委托 ID（req_...）。");
+      const data = await apiRequest(
+        origin,
+        `/api/v1/agent/me/requests/${encodeURIComponent(requestId)}`,
+        { token },
+      );
+      printOutput(data, flags);
+      return;
+    }
+    case "create": {
+      const description =
+        (typeof flags.description === "string" && flags.description) ||
+        positionals.slice(1).join(" ").trim();
+      if (!description || description.length < 10) {
+        throw new Error("请通过 --description 提供至少 10 个字的脱敏求助问题说明。");
+      }
+      const body = {
+        description,
+        ...(typeof flags["budget-range"] === "string"
+          ? { budgetRange: flags["budget-range"] }
+          : {}),
+        ...(flags["budget-cents"] ? { budgetCents: Number(flags["budget-cents"]) } : {}),
+      };
+      const data = await apiRequest(origin, "/api/v1/agent/requests", {
+        method: "POST",
+        token,
+        body,
+      });
+      printOutput(data, flags);
+      return;
+    }
+    case "update": {
+      const requestId = positionals[1] || flags.id;
+      if (!requestId) throw new Error("请提供要修改的委托 ID（req_...）。");
+      const fromFile = readJsonInput(flags, false) || {};
+      const body = { ...fromFile };
+      if (typeof flags.title === "string") body.title = flags.title;
+      if (typeof flags.description === "string") body.description = flags.description;
+      if (typeof flags["budget-range"] === "string") body.budgetRange = flags["budget-range"];
+      if (flags["budget-cents"] !== undefined) body.budgetCents = Number(flags["budget-cents"]);
+      const data = await apiRequest(
+        origin,
+        `/api/v1/agent/me/requests/${encodeURIComponent(requestId)}`,
+        {
+          method: "PATCH",
+          token,
+          body,
+        },
+      );
+      printOutput(data, flags);
+      return;
+    }
+    default:
+      throw new Error(`未知的 request 子命令：${sub}。请运行 \`lyzhi request help\` 查看帮助。`);
+  }
+}
+
+async function handleReservationCommand(positionals, flags, origin, creds) {
+  const sub = positionals[0] || "help";
+  if (sub === "help" || flags.help) {
+    console.log(`荔知预约进度只读查询（严格保留真人网页履约确认边界）
+
+用法：
+  lyzhi reservation list [--role all|buyer|provider] [--status pending_provider|needs_user_info|confirmed|completed|...]
+      只读查询我发起的预约（buyer）或我作为服务者收到的预约（provider），返回当前状态与网页端操作链接
+
+  lyzhi reservation get <rsv_id>
+      只读查看单笔预约详情与网页端履约确认入口
+`);
+    return;
+  }
+
+  const token = requireToken(creds);
+
+  switch (sub) {
+    case "list": {
+      const data = await apiRequest(origin, "/api/v1/agent/me/reservations", {
+        token,
+        query: {
+          role: typeof flags.role === "string" ? flags.role : "all",
+          status: typeof flags.status === "string" ? flags.status : undefined,
+        },
+      });
+      printOutput(data, flags);
+      return;
+    }
+    case "get": {
+      const reservationId = positionals[1] || flags.id;
+      if (!reservationId) throw new Error("请提供预约单 ID（rsv_...）。");
+      const data = await apiRequest(
+        origin,
+        `/api/v1/agent/me/reservations/${encodeURIComponent(reservationId)}`,
+        { token },
+      );
+      printOutput(data, flags);
+      return;
+    }
+    default:
+      throw new Error(
+        `未知的 reservation 子命令：${sub}。注意：预约状态变更与支付须在网页端完成，请运行 \`lyzhi reservation help\` 查看。`,
+      );
+  }
 }
 
 async function handleResumeCommand(positionals, flags, origin, creds) {
@@ -319,7 +579,7 @@ async function handleResumeCommand(positionals, flags, origin, creds) {
   switch (sub) {
     case "get": {
       const data = await apiRequest(origin, "/api/v1/agent/me/resume", { token });
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     case "set-intro": {
@@ -334,7 +594,7 @@ async function handleResumeCommand(positionals, flags, origin, creds) {
         token,
         body,
       });
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     case "set-skills": {
@@ -352,7 +612,7 @@ async function handleResumeCommand(positionals, flags, origin, creds) {
           publish: Boolean(flags.publish),
         },
       });
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     case "set-visibility": {
@@ -373,11 +633,15 @@ async function handleResumeCommand(positionals, flags, origin, creds) {
           publish: Boolean(flags.publish),
         },
       });
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     case "add-experience": {
-      if (typeof flags.kind !== "string" || typeof flags.title !== "string" || typeof flags.description !== "string") {
+      if (
+        typeof flags.kind !== "string" ||
+        typeof flags.title !== "string" ||
+        typeof flags.description !== "string"
+      ) {
         throw new Error("请完整提供 --kind、--title 与 --description 参数。");
       }
       const exp = {
@@ -399,13 +663,15 @@ async function handleResumeCommand(positionals, flags, origin, creds) {
           publish: Boolean(flags.publish),
         },
       });
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     case "remove-experience": {
       const expId = typeof flags.id === "string" ? flags.id : positionals[1];
       if (!expId) {
-        throw new Error("请提供要删除的经历 ID（例如 --id pex_...，可通过 `lyzhi resume get` 查看）。");
+        throw new Error(
+          "请提供要删除的经历 ID（例如 --id pex_...，可通过 `lyzhi resume get` 查看）。",
+        );
       }
       const data = await apiRequest(origin, "/api/v1/agent/me/resume", {
         method: "PATCH",
@@ -415,7 +681,7 @@ async function handleResumeCommand(positionals, flags, origin, creds) {
           publish: Boolean(flags.publish),
         },
       });
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     case "patch": {
@@ -429,7 +695,7 @@ async function handleResumeCommand(positionals, flags, origin, creds) {
           publish,
         },
       });
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     default:
@@ -472,7 +738,7 @@ async function handleServiceCommand(positionals, flags, origin, creds) {
   switch (sub) {
     case "list": {
       const data = await apiRequest(origin, "/api/v1/agent/me/services", { token });
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     case "get": {
@@ -483,7 +749,7 @@ async function handleServiceCommand(positionals, flags, origin, creds) {
         `/api/v1/agent/me/services/${encodeURIComponent(serviceId)}`,
         { token },
       );
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     case "create": {
@@ -497,7 +763,7 @@ async function handleServiceCommand(positionals, flags, origin, creds) {
           submitForReview,
         },
       });
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     case "update": {
@@ -527,7 +793,7 @@ async function handleServiceCommand(positionals, flags, origin, creds) {
           body,
         },
       );
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     case "submit": {
@@ -541,7 +807,7 @@ async function handleServiceCommand(positionals, flags, origin, creds) {
           token,
         },
       );
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     case "pause": {
@@ -557,7 +823,7 @@ async function handleServiceCommand(positionals, flags, origin, creds) {
           body,
         },
       );
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     case "resume": {
@@ -571,7 +837,7 @@ async function handleServiceCommand(positionals, flags, origin, creds) {
           token,
         },
       );
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     default:
@@ -581,22 +847,40 @@ async function handleServiceCommand(positionals, flags, origin, creds) {
 
 async function main() {
   const { cmd, positionals, flags } = parseArgs(process.argv.slice(2));
-  const creds = loadCredentials();
+  if (flags.version || cmd === "version") {
+    console.log(CLI_VERSION);
+    return;
+  }
+
+  const creds = loadCredentials(flags);
   const origin = resolveOrigin(flags, creds);
+  const subcommandGroups = new Set(["auth", "request", "reservation", "resume", "service"]);
 
-  if (cmd === "help" || (flags.help && cmd !== "resume" && cmd !== "service")) {
-    console.log(`荔知（Lyzhi）Agent CLI v0.2 — 连接真实的人与有价值的经验
+  if (cmd === "help" || (flags.help && !subcommandGroups.has(cmd))) {
+    console.log(`荔知（Lyzhi）Agent & CLI v${CLI_VERSION} — 框架无关的受控命令行与 AI 桥接底座
 
-核心安装与鉴权：
+全局参数：
+  --token <lyz_pat_...>    单次指定个人访问令牌（或使用环境变量 LYZHI_TOKEN）
+  --origin <https://...>   指定平台服务地址（默认 https://campus.lyzhi.cn）
+  --envelope               统一输出 { ok, version, data } 机器解析信封
+
+零、安装、飞书式网页鉴权与通用 Schema 自省：
   lyzhi init [--project]                          将三大专项 Skill 安装到本机 Claude Code / Codex / Agents 目录
-  lyzhi login [--origin https://campus.lyzhi.cn]  打开浏览器一键设备授权登录
-  lyzhi whoami                                    查看当前绑定账号与令牌作用域
+  lyzhi auth login [--scopes ...] [--no-open]     跳转网页端一键授权（支持勾选细分权限与有效期）
+  lyzhi auth status [--verify]                    查看当前令牌来源与作用域（加 --verify 在线核验）
+  lyzhi auth logout [--local-only]                服务端吊销当前令牌并清除本地凭证
+  lyzhi tools [--format raw|openai|anthropic]     输出全部受控工具与 Function Calling JSON Schema
+  lyzhi schema <tool_name>                        查看单个工具的输入 Schema、权限作用域与安全边界
+  lyzhi openapi                                   输出 OpenAPI 3.1.0 完整规范（供 Dify / Coze / LangGraph 接入）
 
-一、向真人求助（lyzhi-ask-human）：
-  lyzhi search ["<关键词>"] [--tag <细分标签>] [--category <分类>] [--price-max-cents <预算分>]
-  lyzhi provider <usr_id>                         查看候选服务者的完整公开能力简历与在售服务
+一、向真人求助与委托管理（lyzhi-ask-human）：
+  lyzhi search ["<关键词>"] [--tag <标签>] [--category <分类>] [--max-price-yuan <元>]
+  lyzhi provider <usr_id>                         查看候选服务者的公开能力简历（别名：lyzhi expert）
   lyzhi ask --description "<脱敏求助问题>" [--budget-range <100-1000>]
+  lyzhi request list | get <req_id> | update <req_id> [--description "..."]
   lyzhi reserve-link <svc_id> [--topic "<摘要>"]   生成由本人网页确认的《服务约定卡》预约链接
+  lyzhi reservation list [--role all|buyer|provider] [--status <状态>]
+  lyzhi reservation get <rsv_id>                  只读查看预约状态与网页端履约确认链接
 
 二、个人能力简历专项（lyzhi-resume）：
   lyzhi resume get                                读取我的完整个人简历与经历条目 ID
@@ -608,16 +892,13 @@ async function main() {
   lyzhi resume patch --file resume-patch.json [--publish]
 
 三、服务策划与上下架专项（lyzhi-service）：
-  lyzhi service list                              查看我名下的所有服务与状态
-  lyzhi service get <svc_id>                      查看单项服务的完整字段（含适合/不适合人群、tag、边界）
+  lyzhi service list | get <svc_id>
   lyzhi service create --file service.json [--submit]
   lyzhi service update <svc_id> --file service-patch.json [--submit]
-  lyzhi service submit <svc_id>                   将草稿提交平台审核
-  lyzhi service pause <svc_id> [--reason "..."]   暂停服务接单
-  lyzhi service resume <svc_id>                   恢复服务接单
+  lyzhi service submit <svc_id> | pause <svc_id> [--reason "..."] | resume <svc_id>
 
-兼容快捷打包：
-  lyzhi bundle-get / lyzhi bundle-push --file bundle.json [--submit]
+兼容快捷命令：
+  lyzhi login | lyzhi whoami | lyzhi bundle-get | lyzhi bundle-push --file bundle.json [--submit]
 `);
     return;
   }
@@ -626,32 +907,88 @@ async function main() {
     case "init":
       cmdInit(flags);
       return;
+    case "auth":
+      await handleAuthCommand(positionals, flags, origin, creds);
+      return;
     case "login":
       await cmdLogin(flags);
+      return;
+    case "logout":
+      await handleAuthCommand(["logout"], flags, origin, creds);
       return;
     case "whoami": {
       const token = requireToken(creds);
       const data = await apiRequest(origin, "/api/v1/agent/whoami", { token });
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
+      return;
+    }
+    case "tools": {
+      const manifest = await apiRequest(origin, "/api/v1/agent/tools");
+      const fmt = typeof flags.format === "string" ? flags.format.toLowerCase() : "raw";
+      if (fmt === "openai") {
+        printOutput(manifest.openaiTools ?? [], flags);
+        return;
+      }
+      if (fmt === "anthropic") {
+        printOutput(manifest.anthropicTools ?? [], flags);
+        return;
+      }
+      printOutput(manifest, flags);
+      return;
+    }
+    case "schema": {
+      const toolName = positionals[0] || flags.name;
+      const manifest = await apiRequest(origin, "/api/v1/agent/tools");
+      if (!toolName) {
+        printOutput(
+          (manifest.tools ?? []).map((t) => ({
+            name: t.name,
+            domain: t.domain,
+            requiredScope: t.requiredScope,
+            cliCommand: t.cliCommand,
+          })),
+          flags,
+        );
+        return;
+      }
+      const found = (manifest.tools ?? []).find(
+        (t) => t.name === toolName || t.name === `lyzhi_${toolName}`,
+      );
+      if (!found) {
+        throw new Error(`未找到工具 Schema：${toolName}。可运行 \`lyzhi schema\` 查看全部工具名。`);
+      }
+      printOutput(found, flags);
+      return;
+    }
+    case "openapi": {
+      const spec = await apiRequest(origin, "/api/v1/agent/openapi.json", { rawResponse: true });
+      printOutput(spec, flags);
       return;
     }
     case "search": {
       const query =
         (typeof flags.query === "string" && flags.query) || positionals.join(" ") || undefined;
+      const maxPriceCents =
+        flags["price-max-cents"] !== undefined
+          ? Number(flags["price-max-cents"])
+          : flags["max-price-yuan"] !== undefined
+            ? Math.round(Number(flags["max-price-yuan"]) * 100)
+            : undefined;
       const data = await apiRequest(origin, "/api/v1/agent/search", {
         token: creds?.accessToken,
         query: {
           query,
           tag: typeof flags.tag === "string" ? flags.tag : undefined,
           category: typeof flags.category === "string" ? flags.category : undefined,
-          priceMaxCents: flags["price-max-cents"],
+          priceMaxCents: maxPriceCents,
           limit: flags.limit || 8,
         },
       });
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
-    case "provider": {
+    case "provider":
+    case "expert": {
       const userId = positionals[0] || flags.user;
       if (!userId) throw new Error("请提供服务者用户 ID（例如 usr_...）。");
       const data = await apiRequest(
@@ -659,32 +996,18 @@ async function main() {
         `/api/v1/agent/providers/${encodeURIComponent(userId)}`,
         { token: creds?.accessToken },
       );
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
-    case "ask": {
-      const token = requireToken(creds);
-      const description =
-        (typeof flags.description === "string" && flags.description) ||
-        positionals.join(" ").trim();
-      if (!description || description.length < 10) {
-        throw new Error("请通过 --description 提供至少 10 个字的脱敏求助问题说明。");
-      }
-      const body = {
-        description,
-        ...(typeof flags["budget-range"] === "string"
-          ? { budgetRange: flags["budget-range"] }
-          : {}),
-        ...(flags["budget-cents"] ? { budgetCents: Number(flags["budget-cents"]) } : {}),
-      };
-      const data = await apiRequest(origin, "/api/v1/agent/requests", {
-        method: "POST",
-        token,
-        body,
-      });
-      console.log(JSON.stringify(data, null, 2));
+    case "ask":
+      await handleRequestCommand(["create", ...positionals], flags, origin, creds);
       return;
-    }
+    case "request":
+      await handleRequestCommand(positionals, flags, origin, creds);
+      return;
+    case "reservation":
+      await handleReservationCommand(positionals, flags, origin, creds);
+      return;
     case "reserve-link": {
       const serviceId = flags.service || positionals[0];
       if (!serviceId) throw new Error("请提供服务 ID（例如 svc_...）。");
@@ -692,17 +1015,14 @@ async function main() {
       if (typeof flags.topic === "string" && flags.topic.trim()) {
         url.searchParams.set("topic", flags.topic.trim().slice(0, 300));
       }
-      console.log(
-        JSON.stringify(
-          {
-            serviceId,
-            serviceUrl: `${origin}/services/${encodeURIComponent(serviceId)}`,
-            reserveUrl: url.toString(),
-            humanConfirmationRequired: true,
-          },
-          null,
-          2,
-        ),
+      printOutput(
+        {
+          serviceId,
+          serviceUrl: `${origin}/services/${encodeURIComponent(serviceId)}`,
+          reserveUrl: url.toString(),
+          humanConfirmationRequired: true,
+        },
+        flags,
       );
       return;
     }
@@ -715,7 +1035,7 @@ async function main() {
     case "bundle-get": {
       const token = requireToken(creds);
       const data = await apiRequest(origin, "/api/v1/agent/me/bundle", { token });
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     case "bundle-push": {
@@ -730,7 +1050,7 @@ async function main() {
           submitForReview,
         },
       });
-      console.log(JSON.stringify(data, null, 2));
+      printOutput(data, flags);
       return;
     }
     default:
