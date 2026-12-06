@@ -46,7 +46,7 @@ npx lyzhi init
 # 或使用组织包名：npx @aiwelink/lyzhi-skills init
 ```
 
-### 方式二：远程 Streamable HTTP MCP 与通用 OpenAPI 3.1 / Function Calling 发现（17 个受控工具）
+### 方式二：远程 Streamable HTTP MCP 与通用 OpenAPI 3.1 / Function Calling 发现（20 个受控工具）
 
 对于支持远程 HTTP MCP 的客户端（Claude Code、Cursor、Trae、WorkBuddy 等），无需常驻本地进程，直接配置：
 
@@ -78,22 +78,25 @@ npx lyzhi init
 ## 命令行（CLI）细粒度操作速览
 
 ```bash
-# 0. 飞书式网页端一键授权登录、在线核验与安全登出（自动吊销服务端令牌）
-npx lyzhi auth login
+# 0. 飞书式网页端一键授权登录（支持邀请码归因与草稿认领）、在线核验与安全登出
+npx lyzhi auth login --ref 你的邀请码
 npx lyzhi auth status --verify
 npx lyzhi auth logout
 
-# 0.5 框架无关工具 Schema 自省（供 LangGraph / OpenAI / Anthropic / Dify 接入）
+# 0.5 框架无关工具 Schema 自省与本机环境安装（支持 --host 与 --homedir 隔离）
+npx lyzhi agent init --host codex
 npx lyzhi tools --format openai
 npx lyzhi schema lyzhi_upsert_service
 
-# 1. 向真人求助、委托管理与预约进度只读查询
+# 1. 向真人求助、委托管理、预约进度只读查询与机会信号轮询
 npx lyzhi search "保研文书" --tag "计算机保研" --category education --max-price-yuan 150
 npx lyzhi provider usr_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 npx lyzhi reserve-link svc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx --topic "希望梳理系统方向选导与PS结构"
 npx lyzhi ask --description "脱敏后的具体求助卡点说明..." --budget-range 100-1000
 npx lyzhi request list
 npx lyzhi reservation list --role all
+npx lyzhi feed poll
+npx lyzhi invite
 
 # 2. 个人能力简历增量维护（lyzhi-resume）
 npx lyzhi resume get
