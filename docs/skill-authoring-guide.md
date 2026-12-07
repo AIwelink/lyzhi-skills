@@ -1,6 +1,6 @@
 # 荔知（Lyzhi）Agent Skills 模块化架构与编写规范
 
-> **状态：** 现行（对齐 `v1.4.0` 生产基线） ｜ **维护仓库：** [`AIwelink/lyzhi-skills`](https://github.com/AIwelink/lyzhi-skills) ｜ **最后更新：** 2026-12-07
+> **状态：** 现行（对齐 `v1.4.1` 生产基线） ｜ **维护仓库：** [`AIwelink/lyzhi-skills`](https://github.com/AIwelink/lyzhi-skills) ｜ **最后更新：** 2026-12-08
 >
 > **飞书在线主文档：**
 > - [《Agent Skills 模块化架构与编写规范》](https://aiwelink.feishu.cn/docx/Ri6odIKcIo8TTXxflltcVrK0nQc)（`500_工程与基础设施 / 技术方案`）
@@ -29,13 +29,13 @@
 
 | 技能标识 | 触发意图边界 | 负责的数据域与细分能力 | 所需令牌作用域 |
 | :--- | :--- | :--- | :--- |
-| **`lyzhi-onboarding`**<br>反向访谈极速冷启动 | 首次连接荔知、受学长邀请码入驻、不知道怎么写简历与首个服务 | 免预登录先开展 3～5 轮结构化访谈或扫描本地公开项目特征，生成本地入驻草稿 JSON；随后拉起 `auth login --ref --draft-file`，网页确认瞬间自动落库简历、首单草稿并锁定 4% 推广归因 | 访谈免登录；落库需 `provider:write` |
+| **`lyzhi-onboarding`**<br>登录优先首次入网 | 首次连接荔知、受学长邀请码入驻、账号摸底与使用方向引导 | 核验稳定 `LYZHI_HOME` 后**第一时间拉起 `auth login` 完成网页一键授权**（自动上报可读系统名、设备主机名与宿主标识，锁定 4% 推广归因；严禁未登录先抛问卷）；登录成功后立即读取已有简历/服务并巡检 `feed poll`，再询问本次使用方向分流至专项技能 | 登录绑定与账号现状读取 |
 | **`lyzhi-resume`**<br>个人能力简历专项 | 总结本地项目进简历、口述补充经历、精修一句话定位与个人介绍、调整隐私可见性 | `headline`、`bio`、最多 6 项 `skills`、八大类经历（`project` / `competition` / `research` / `work` / `education` / `campus_work` / `portfolio` / `other`）单条追加与按 ID 修改移除、四维隐私分级 | `provider:write` |
 | **`lyzhi-service`**<br>服务策划与上下架专项 | 探索“我可以上架什么服务”、打磨服务详情、改价改标签、提审、暂停或恢复接单 | 六大分类选题、最多 8 个细分检索 `tags`、**合适人群（`audience`）**、**不合适人群（`notAudience`）**、可量化 `deliverables`、合规 `boundaries`、`faq` 及状态流转（`submit` / `pause` / `resume`） | `provider:write` |
 | **`lyzhi-ask-human`**<br>真人求助与信号轮询专项 | 遇到 AI 一手经验盲区找真人学长、管理本人求助委托、追踪预约进度、轮询对口新委托机会 | 按关键词 + `--tag` + 预算检索服务、查看服务者公开履历（`provider`）、生成预约确认链接、委托单全周期管理（`request list\|get\|create\|update`）、预约进度只读查询（`reservation list\|get`）、增量机会流轮询（`feed poll`）与推广短链查询（`invite`） | 公开检索免登录；进度与信号流需 `market:read`；委托写操作需 `request:write` |
 
 > **跨技能协作约定：**
-> 1. 新用户发送 `/install.md` 口令时默认先进入 `lyzhi-onboarding` 完成无摩擦访谈建档，再转入日常维护；
+> 1. 用户发送 `/install.md` 或 GitHub 仓库连接口令时，若尚未登录，默认进入 `lyzhi-onboarding` **第一时间完成网页登录授权**，摸清账号现状后再询问使用方向并转入日常维护；
 > 2. 老用户在 `lyzhi-service` 准备上架服务但公开简历为空时，Skill 主动引导先配合 `lyzhi-resume` 补齐核心履历背书；
 > 3. 入驻完成后，智能体可通过 `lyzhi feed poll` 为服务者低频拉取匹配其技能标签的新增公开委托与未读消息摘要。
 
@@ -53,7 +53,7 @@ lyzhi-skills/
 │  └─ doubao-web-ai.md                  # 纯网页端大模型（豆包/Kimi）提示词模版
 └─ skills/
    ├─ install.md                        # 一句话零命令入网引导协议（与站内 /install.md 对齐）
-   ├─ lyzhi-onboarding/                 # 专项一：反向访谈冷启动与草稿认领
+   ├─ lyzhi-onboarding/                 # 专项一：登录优先首次入网与使用方向分流
    │  ├─ SKILL.md
    │  └─ scripts/lyzhi.mjs
    ├─ lyzhi-resume/                     # 专项二：个人能力简历增量维护

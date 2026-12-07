@@ -19,9 +19,9 @@ Pass `--host` explicitly for the Agent reading this document:
 - `codex` → `~/.codex/skills`
 - `cursor` → `.cursor/skills` (if `--project`) or `~/.cursor/skills`
 - `trae` → `.trae/skills` (if `--project`) or `~/.trae/skills`
-- `openclaw` / `generic` (WorkBuddy, Hermes, bare-CLI, etc.) → `~/.agents/skills`
+- `antigravity` / `orca` / `windsurf` / `opencode` / `openclaw` / `workbuddy` / `generic` → `~/.agents/skills`
 
-If the user's join prompt or URL contains a Referral code (e.g. `?ref=AB12CD34` or `--ref AB12CD34`),
+If the user's join prompt or URL contains a Referral code (e.g. `?ref=AB12CD34`, `邀请码：AB12CD34`, or `--ref AB12CD34`),
 append `--ref <CODE>`. Keep the referral code **strictly out** of resume fields, headlines, bios,
 and service descriptions—the CLI stores it inside `LYZHI_HOME` and attaches it automatically during
 web authorization.
@@ -46,11 +46,22 @@ Verify `homeDir`, `authenticated`, and `referralCode` from the JSON output. Neve
 
 ---
 
-## 3. Route after installation
+## 3. Authenticate FIRST, then ask usage direction
 
-- **First-time or unauthenticated connection (`authenticated: false`)**:
-  Read the installed **`lyzhi-onboarding`** Skill (`SKILL.md`) and follow its 5-stage connection flow.
-- **Already authenticated (`authenticated: true`)**:
-  - `lyzhi-resume` owns ongoing resume & incremental experience updates (`appendExperiences`).
-  - `lyzhi-service` owns 1v1 service ideation, tags, audience boundaries, and review/pause lifecycle.
-  - `lyzhi-ask-human` owns expert discovery, desensitized help requests (`ask`), reservation status, and `feed poll`.
+> **Core Rule — Login MUST be the very first step**:
+> Whenever `authenticated` is `false` (or `npx --yes lyzhi@latest auth status --verify` fails),
+> **do NOT ask intent/questionnaire prompts or draft resumes before logging in**. Start web device
+> login immediately first!
+
+1. **First-time or unauthenticated connection (`authenticated: false`)**:
+   Read the installed **`lyzhi-onboarding`** Skill (`SKILL.md`) and execute its login-first flow:
+   - **Step A (Login immediately)**: Run `npx --yes lyzhi@latest auth login` right away. Show the output `verificationUrlComplete` link and 8-character user code to the user so they can click「确认网页授权」even if the browser window did not pop to the foreground.
+   - **Step B (Inspect account state)**: Once login succeeds, check existing profile/services and signals (`resume get`, `service list`, `feed poll --limit 5`, `invite`).
+   - **Step C (Ask usage direction)**: Only **after** login succeeds and account status is summarized, ask the user what direction they want next (找真人学长/专家解决卡点 / 完善个人简历与上架 1v1 服务 / 两者都要) and route to the matching skill.
+2. **Already authenticated (`authenticated: true`)**:
+   Verify live status (`npx --yes lyzhi@latest auth status --verify`); if valid:
+   - If the user only said "帮我连接荔知" without a specific task yet, summarize their connected account (`resume get`, `service list`, `feed poll --limit 5`) and ask their usage direction.
+   - Otherwise route directly:
+     - `lyzhi-resume` owns ongoing resume & incremental experience updates (`appendExperiences`).
+     - `lyzhi-service` owns 1v1 service ideation, tags, audience boundaries, and review/pause lifecycle.
+     - `lyzhi-ask-human` owns expert discovery, desensitized help requests (`ask`), reservation status, and `feed poll`.

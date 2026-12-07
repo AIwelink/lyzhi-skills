@@ -1,6 +1,6 @@
 {
   "name": "@aiwelink/lyzhi-skills",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Official modular Agent Skills (lyzhi-resume, lyzhi-service, lyzhi-ask-human), CLI & MCP connector for Lyzhi (荔知 campus.lyzhi.cn).",
   "license": "Apache-2.0",
   "type": "module",

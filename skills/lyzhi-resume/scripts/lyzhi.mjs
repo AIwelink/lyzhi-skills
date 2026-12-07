@@ -1,12 +1,20 @@
 #!/usr/bin/env node
 
 import { execFile } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, platform } from "node:os";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, hostname, platform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CLI_VERSION = "1.4.0";
+const CLI_VERSION = "1.4.1";
 const DEFAULT_ORIGIN = process.env.LYZHI_ORIGIN?.trim() || "https://campus.lyzhi.cn";
 const SKILL_NAMES = ["lyzhi-onboarding", "lyzhi-ask-human", "lyzhi-resume", "lyzhi-service"];
 const LEGACY_SKILL_NAMES = ["lyzhi-publish-service"];
@@ -20,18 +28,96 @@ function resolveHomeDir(flags = {}) {
   return explicit ? resolve(explicit) : join(homedir(), ".lyzhi");
 }
 
+const HOST_DISPLAY_NAMES = {
+  claude: "Claude Code",
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  cursor: "Cursor",
+  trae: "Trae",
+  windsurf: "Windsurf",
+  antigravity: "Antigravity",
+  orca: "Orca",
+  opencode: "OpenCode",
+  openclaw: "OpenClaw",
+  workbuddy: "WorkBuddy",
+};
+
 function detectInvokingHost(flags = {}) {
   if (typeof flags.host === "string" && flags.host.trim()) {
-    return flags.host.trim().toLowerCase();
+    const explicit = flags.host.trim().toLowerCase();
+    return explicit === "all" ? null : explicit;
   }
   if (process.env.LYZHI_HOST?.trim()) return process.env.LYZHI_HOST.trim().toLowerCase();
-  if (process.env.CLAUDECODE || process.env.CLAUDE_PROJECT_DIR) return "claude-code";
+  if (
+    process.env.CLAUDECODE ||
+    process.env.CLAUDE_PROJECT_DIR ||
+    process.env.CLAUDE_CODE_ENTRYPOINT
+  ) {
+    return "claude-code";
+  }
   if (process.env.CODEX_SANDBOX || process.env.CODEX_CI || process.env.CODEX_THREAD_ID) {
     return "codex";
   }
-  if (process.env.CURSOR_TRACE_ID) return "cursor";
-  if (process.env.TRAE_VERSION) return "trae";
+  if (process.env.CURSOR_TRACE_ID || process.env.CURSOR_AGENT) return "cursor";
+  if (process.env.TRAE_VERSION || process.env.TRAE_AI_AGENT) return "trae";
+  if (process.env.WINDSURF_VERSION || process.env.CODEIUM_EDITOR_APP_ROOT) return "windsurf";
+  if (process.env.ANTIGRAVITY_AGENT || process.env.ANTIGRAVITY_CONVERSATION_ID) {
+    return "antigravity";
+  }
+  if (process.env.ORCA_APP_VERSION || process.env.ORCA_ENVIRONMENT) return "orca";
+  if (process.env.OPENCODE || process.env.OPENCODE_CLIENT) return "opencode";
+  if (process.env.OPENCLAW_VERSION || process.env.OPENCLAW_HOME) return "openclaw";
   return null;
+}
+
+function formatPlatformLabel(osName = platform()) {
+  switch (osName) {
+    case "win32":
+      return "Windows";
+    case "darwin":
+      return "macOS";
+    case "linux":
+      return "Linux";
+    case "freebsd":
+      return "FreeBSD";
+    default:
+      return osName || "Unknown OS";
+  }
+}
+
+function resolveDeviceHostname() {
+  try {
+    const raw = typeof hostname === "function" ? hostname() : "";
+    if (typeof raw !== "string") return null;
+    const cleaned = raw
+      .replace(/[\u0000-\u001F\u007F]+/g, "")
+      .trim()
+      .replace(/\.(local|lan|home|internal)$/i, "")
+      .replace(/\s+/g, " ")
+      .slice(0, 32);
+    if (!cleaned || cleaned.toLowerCase() === "localhost") return null;
+    return cleaned;
+  } catch {
+    return null;
+  }
+}
+
+function formatHostDisplayName(hostName) {
+  if (!hostName || hostName === "generic" || hostName === "agents" || hostName === "cli") {
+    return "Lyzhi CLI";
+  }
+  const normalized = String(hostName).trim().toLowerCase();
+  return HOST_DISPLAY_NAMES[normalized] || `Lyzhi (${normalized})`;
+}
+
+function buildDefaultClientName(hostName) {
+  const appLabel = formatHostDisplayName(hostName);
+  const osLabel = formatPlatformLabel();
+  const deviceName = resolveDeviceHostname();
+  const formatted = deviceName
+    ? `${deviceName} · ${appLabel} (${osLabel})`
+    : `${appLabel} (${osLabel})`;
+  return formatted.slice(0, 72);
 }
 
 function resolveRuntimeModel(flags = {}) {
@@ -273,11 +359,9 @@ async function cmdLogin(flags) {
   const hostName = detectInvokingHost(flags);
   const modelName = resolveRuntimeModel(flags);
   const clientName =
-    typeof flags.name === "string"
-      ? flags.name
-      : hostName
-        ? `Lyzhi (${hostName} on ${platform()})`
-        : `Lyzhi CLI (${platform()})`;
+    typeof flags.name === "string" && flags.name.trim()
+      ? flags.name.trim().slice(0, 72)
+      : buildDefaultClientName(hostName);
   const scopes = resolveRequestedScopes(flags);
 
   if (typeof flags.ref === "string" && flags.ref.trim()) {
@@ -307,9 +391,13 @@ async function cmdLogin(flags) {
     },
   });
 
-  console.error(`\n[荔知 Lyzhi] 网页授权核验码：${started.userCode}`);
+  const authHint = draft
+    ? "可在网页核对预填草稿、勾选细分权限与有效期"
+    : "可在网页勾选细分权限与令牌有效期";
+  console.error(`\n[荔知 Lyzhi] 接入设备：${clientName}`);
+  console.error(`[荔知 Lyzhi] 网页授权核验码：${started.userCode}`);
   console.error(
-    `[荔知 Lyzhi] 正在跳转至网页端确认授权（可在网页核对预填草稿、勾选细分权限与有效期）：\n  ${started.verificationUrlComplete}\n`,
+    `[荔知 Lyzhi] 正在跳转至网页端确认授权（${authHint}）：\n  ${started.verificationUrlComplete}\n`,
   );
 
   if (!flags["no-open"] && !flags["no-browser"]) {
@@ -371,11 +459,11 @@ async function cmdLogin(flags) {
 async function handleAuthCommand(positionals, flags, origin, creds) {
   const sub = positionals[0] || "help";
   if (sub === "help" || flags.help) {
-    console.log(`荔知鉴权与逆向草稿认领（融合飞书网页授权 + EigenFlux 草稿交棒）
+    console.log(`荔知设备授权与令牌管理（网页端一键确认）
 
 用法：
-  lyzhi auth login [--ref <邀请码>] [--draft-file <bundle.json>] [--scopes ...] [--no-open]
-      发起设备码并跳转网页端确认授权（支持携带邀请码归因与本地预填草稿一键认领）
+  lyzhi auth login [--ref <邀请码>] [--name "<自定义设备名>"] [--scopes ...] [--draft-file <bundle.json>] [--no-open]
+      发起设备码并跳转网页端确认授权（自动上报本机设备名与宿主环境，支持邀请码归因）
 
   lyzhi auth status [--verify]
       查看当前生效的令牌来源、LYZHI_HOME 路径与作用域，加 --verify 在线核验令牌与专属邀请码
@@ -470,11 +558,7 @@ function resolveHostTargets(hostFlag, projectFlag) {
       return [projectFlag ? join(cwd, ".cursor", "skills") : join(home, ".cursor", "skills")];
     case "trae":
       return [projectFlag ? join(cwd, ".trae", "skills") : join(home, ".trae", "skills")];
-    case "openclaw":
-    case "generic":
-    case "agents":
-      return [join(home, ".agents", "skills")];
-    default: {
+    case "all": {
       const all = [
         join(home, ".claude", "skills"),
         join(home, ".codex", "skills"),
@@ -484,6 +568,29 @@ function resolveHostTargets(hostFlag, projectFlag) {
         all.push(join(cwd, ".trae", "skills"), join(cwd, ".cursor", "skills"));
       }
       return all;
+    }
+    case "openclaw":
+    case "antigravity":
+    case "orca":
+    case "windsurf":
+    case "opencode":
+    case "workbuddy":
+    case "generic":
+    case "agents":
+    default:
+      return [join(home, ".agents", "skills")];
+  }
+}
+
+function copyDirRecursiveSync(srcDir, destDir) {
+  mkdirSync(destDir, { recursive: true });
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    const srcPath = join(srcDir, entry.name);
+    const destPath = join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursiveSync(srcPath, destPath);
+    } else if (entry.isFile()) {
+      copyFileSync(srcPath, destPath);
     }
   }
 }
@@ -518,7 +625,7 @@ function cmdInit(flags) {
       const from = join(skillsSrc, skillName);
       const to = join(targetRoot, skillName);
       if (existsSync(from)) {
-        cpSync(from, to, { recursive: true, force: true });
+        copyDirRecursiveSync(from, to);
         installed.push(to);
       }
     }
@@ -535,7 +642,7 @@ function cmdInit(flags) {
       installedCount: installed.length,
       installedPaths: installed,
       ...(cleanedLegacy.length > 0 ? { cleanedLegacyPaths: cleanedLegacy } : {}),
-      nextStep: "阅读 `lyzhi-onboarding` 引导流或运行 `npx lyzhi auth login` 跳转网页一键授权绑定。",
+      nextStep: "先运行 `npx lyzhi auth login` 完成网页一键授权登录，再按需阅读 `lyzhi-onboarding` 引导后续使用方向。",
     },
     flags,
   );
@@ -554,6 +661,8 @@ function cmdAgentInit(flags, creds, origin) {
       version: CLI_VERSION,
       origin,
       homeDir,
+      deviceName: resolveDeviceHostname(),
+      platform: formatPlatformLabel(),
       detectedHost: detectInvokingHost(flags) || "cli",
       runtimeModel: resolveRuntimeModel(flags),
       authenticated: Boolean(creds?.accessToken),
@@ -1071,10 +1180,10 @@ async function main() {
   --origin <https://...>   指定平台服务地址（默认 https://campus.lyzhi.cn）
   --envelope               统一输出 { ok, version, data } 机器解析信封
 
-零、按宿主精准安装、逆向草稿认领与 Schema 自省：
-  lyzhi init [--host claude-code|codex|cursor|trae|generic] [--ref <推广码>]
-  lyzhi agent init                                核验稳定 LYZHI_HOME、宿主环境与邀请码状态
-  lyzhi auth login [--ref <码>] [--draft-file <json>] [--no-open]
+零、按宿主精准安装、网页一键登录与 Schema 自省：
+  lyzhi init [--host claude-code|codex|cursor|trae|antigravity|orca|generic] [--ref <推广码>]
+  lyzhi agent init                                核验稳定 LYZHI_HOME、本机设备名、宿主环境与登录状态
+  lyzhi auth login [--ref <码>] [--name "<设备名>"] [--no-open]
   lyzhi auth status [--verify] | lyzhi auth logout [--local-only]
   lyzhi invite                                    获取我的专属 4% 推广码与一句话 AI 裂变口令
   lyzhi feed poll [--keywords "..."]              服务者订阅轮询对口的最新公开求助委托

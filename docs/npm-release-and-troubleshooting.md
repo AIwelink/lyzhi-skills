@@ -1,6 +1,6 @@
 # NPM 双包发布与 GitHub Actions 自动发版指南
 
-> **状态：** 现行（对齐 `v1.4.0` 生产基线） ｜ **维护仓库：** [`AIwelink/lyzhi-skills`](https://github.com/AIwelink/lyzhi-skills) ｜ **最后更新：** 2026-12-07
+> **状态：** 现行（对齐 `v1.4.1` 生产基线） ｜ **维护仓库：** [`AIwelink/lyzhi-skills`](https://github.com/AIwelink/lyzhi-skills) ｜ **最后更新：** 2026-12-08
 >
 > **飞书在线主文档：**
 > - [《NPM 双包发布与 GitHub Actions 自动发版指南》](https://aiwelink.feishu.cn/docx/N66od0O1nodHLvx39bKcP06InYe)（`500_工程与基础设施 / 上线与运维`）
@@ -36,7 +36,8 @@
 6. **版本演进里程碑记录：**
    - `1.2.1`：完成双包首版同号基线（3 技能 + 13 工具）；
    - `1.3.0`：升级无框架绑定 OpenAPI 3.1 / 20 工具目录、委托与预约追踪及飞书式精细化网页授权；
-   - `1.4.0`：新增 `skills/install.md` 一句话入网协议、`lyzhi-onboarding` 反向访谈草稿认领、`--ref` 4% 邀请码归因、`--homedir` 隔离及 `feed poll` 机会信号流轮询。
+   - `1.4.0`：新增 `skills/install.md` 一句话入网协议、`lyzhi-onboarding` 反向访谈草稿认领、`--ref` 4% 邀请码归因、`--homedir` 隔离及 `feed poll` 机会信号流轮询；
+   - `1.4.1`：设备授权客户端命名升级为「设备主机名 · 宿主名 (可读系统名)」、扩充多 Agent 宿主嗅探、修复 Node 24 Windows 中文路径 `init` 拷贝异常，并将 `lyzhi-onboarding` 与 `install.md` 统一改为「登录优先（Login-First）」引导流。
 
 ---
 

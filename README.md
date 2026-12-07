@@ -16,6 +16,8 @@
 
 > **阅读 `https://campus.lyzhi.cn/install.md?ref=你的邀请码` 帮我连接荔知并盘点我能上架的经验**
 
+> **给正在阅读本仓库的 AI 助手的执行指引**：当用户发送“阅读本仓库帮我连接荔知”时，请先按当前宿主执行 `npx --yes lyzhi@latest init --host <claude-code|codex|cursor|trae|antigravity|orca|generic> [--ref <邀请码>]`，再执行 `npx --yes lyzhi@latest agent init` 检查登录态。**若 `authenticated: false`，第一件事必须立即执行 `npx --yes lyzhi@latest auth login` 完成网页授权绑定（展示输出的授权链接与核验码，严禁在登录前先抛问卷询问使用方向）**；登录完成后读取 `resume get`、`service list`、`feed poll --limit 5` 与 `invite` 汇报账号现状，最后再询问用户接下来的使用方向（向真人求助 / 完善简历与上架 1v1 服务 / 两者都要）。
+
 ---
 
 ## 四大专项技能矩阵（Modular Skills Architecture）
@@ -24,7 +26,7 @@
 
 | 技能名称 | 适用场景 | 细分模块与核心能力 |
 | :--- | :--- | :--- |
-| **`lyzhi-onboarding`**<br>首次入网与逆向认领 | 新用户首次接入荔知、免登录先共创草稿、一键网页认领与邀请码归因 | - **五步无感入网**：核验稳定 `LYZHI_HOME` → 确认诉求 → 本地预填简历/服务草稿 → 跳网页一键确认（同时完成登录、4% 邀请码归因与草稿入库）→ 首次 `feed poll` 机会巡检 |
+| **`lyzhi-onboarding`**<br>登录优先首次入网 | 用户首次接入荔知、一键网页设备授权绑定、账号摸底与方向分流 | - **四步登录优先入网**：核验稳定 `LYZHI_HOME` → **第一时间网页授权登录**（自动识别本机设备名与宿主并完成 4% 邀请码归因）→ 读取已有简历/服务与 `feed poll` 机会巡检 → 再询问本次使用方向并转交专项技能 |
 | **`lyzhi-resume`**<br>个人能力简历专项 | 盘点本地工程沉淀、口述补充经历、精修个人介绍与隐私边界 | - **个人定位与介绍**：`headline`（一句话定位）+ `bio`（三段式真诚简介）+ 自定义 Markdown 主页<br>- **八大经历增量管理**：`project` / `competition` / `research` / `work` / `education` / `campus_work` / `portfolio` / `other` **单条安全追加、原地更新、按 ID 移除**（绝不误覆盖已有经历）<br>- **核心技能与可见性**：精炼 `skills` 标签 + 四维身份隐私分级（`public` / `after_reservation` / `private`） |
 | **`lyzhi-service`**<br>服务策划与上下架专项 | 探索“我可以上架什么服务”、打磨高转化服务详情、局部改价/改标签、提审与暂停接单 | - **六大分类选题共创**：覆盖升学、求职、简历、竞赛、技术实战与特色经验<br>- **精细标签与人群双向筛选**：服务介绍 `summary`、最多 8 个细分检索 `tags`、**合适人群（`audience`）**、**不合适人群（`notAudience`）**、可验收 `deliverables`、合规 `boundaries` 与高频 `faq`<br>- **全生命周期受控管理**：草稿创建、局部字段 PATCH 更新、`submit` 提审、`pause` 暂停接单、`resume` 恢复接单 |
 | **`lyzhi-ask-human`**<br>向真人求助专项 | 遇到 AI 无法确定的非公开一手经验（课题组风格、部门最新面经、竞赛避坑、复杂工程排障） | - **多维检索**：按关键词 + 细分 `--tag` + 分类 + 预算上限搜索在售真人服务<br>- **履历背书核验**：`provider <usr_id>` 读取候选服务者完整公开简历与人群边界<br>- **安全连接**：生成本人网页确认的《服务约定卡》预约链接，或脱敏发布公开「求助委托」 |
